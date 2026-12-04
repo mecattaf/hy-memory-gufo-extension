@@ -1,0 +1,136 @@
+{
+  "schema": "hymemory.sdk-quality-manifest.v1",
+  "cases": 8,
+  "has_model_outputs": false,
+  "canonicalization": "UTF-8 JSON, sorted keys, compact separators; no trailing newline. File SHA values hash exact bytes.",
+  "files": [
+    {
+      "file": "inputs.json",
+      "bytes": 7080,
+      "sha256": "f98ef86703805a8749df3760a45600a6e9fa8382b837856ae1b6b6cdd82fd4be"
+    },
+    {
+      "file": "rubric.json",
+      "bytes": 11477,
+      "sha256": "8406569f6eaee2d0c5207dea230c6eded75c893c40bb12a77ccb275ecda05bbe"
+    },
+    {
+      "file": "provenance.json",
+      "bytes": 3909,
+      "sha256": "f9e2e667313bd633ed5e66fe0fa5c4ed107d26b102c8c102ead4c76e7f102228"
+    },
+    {
+      "file": "README.md",
+      "bytes": 3754,
+      "sha256": "6fd032a3e642d4181204f6b127fa78bdec51f4507a52f7dd7661131736531982"
+    },
+    {
+      "file": "source-prompts/EXTRACT_PROMPT.txt",
+      "bytes": 2593,
+      "sha256": "d72586990e9b8cce115cc9092da7ac9bccc47ad990b9d7fe81250dcb45671276"
+    },
+    {
+      "file": "source-prompts/EXTRACT_SYSTEM_PROMPT.txt",
+      "bytes": 8209,
+      "sha256": "2e362cbeb2d2ed5cb71a830979b645c56460e95afe00ad3238bf986c0d631936"
+    },
+    {
+      "file": "source-prompts/LICENSE",
+      "bytes": 9650,
+      "sha256": "cb0bf7a8bfb3d8ad32ef3f4223820ca977fa78b78828459ec30af335fb2b60dd"
+    },
+    {
+      "file": "source-prompts/RECONCILE_PROMPT.txt",
+      "bytes": 7367,
+      "sha256": "bb3dcc2cc65a315d4ce52195a681efbd32527a81d085c61f0fb052799d1a3a85"
+    },
+    {
+      "file": "requests.json",
+      "bytes": 83111,
+      "sha256": "4e00e0cab472bf3f1edca4042bffbbd4da600c7b099f0fb6bff07dd731d038ec"
+    }
+  ],
+  "requests": [
+    {
+      "id": "extract-facts-negation",
+      "task": "extract",
+      "canonical_request_sha256": "197c151b6642f04746434c25818cbeace473e370074184ad12e8c75296e6271c",
+      "canonical_messages_sha256": "21a6abf69219c302d4e88b659b7ccae97b7cda010905763b4a8dcdac4b1b7228",
+      "message_content_sha256": [
+        "2e362cbeb2d2ed5cb71a830979b645c56460e95afe00ad3238bf986c0d631936",
+        "10e5a751d9640c9b091bfe85acccf09ccf11baa4144e53f5110350d1db083f37"
+      ]
+    },
+    {
+      "id": "extract-speaker-attribution",
+      "task": "extract",
+      "canonical_request_sha256": "5b5b947be4836a0197d88f5ad7cd270fdcbae9707cb951e6d8f2c7b095149546",
+      "canonical_messages_sha256": "45723e875122476726f5ac945217dad11129bbde6909cd6d2e58b0556e7bc426",
+      "message_content_sha256": [
+        "2e362cbeb2d2ed5cb71a830979b645c56460e95afe00ad3238bf986c0d631936",
+        "1d5c2c635682b0009cfc65572b7bc2b10421ccc82ba3da9fd0bfdd32f99c594e"
+      ]
+    },
+    {
+      "id": "extract-date-coreference",
+      "task": "extract",
+      "canonical_request_sha256": "ad62dd7da0eaa6ab7590fbcf150f7cf0b1fdb42f96034149444a57a4ff8ae56b",
+      "canonical_messages_sha256": "0e8ca6d7bd15b977de58d5a098675fb6eba70b78e7b151713b3ab9e11e7d1b1b",
+      "message_content_sha256": [
+        "2e362cbeb2d2ed5cb71a830979b645c56460e95afe00ad3238bf986c0d631936",
+        "a1e050ff7c8099a0cba5039219b4d39a8ee43e99153c3f49376a65436051652f"
+      ]
+    },
+    {
+      "id": "extract-history-only",
+      "task": "extract",
+      "canonical_request_sha256": "b5b11b2e31db73f398ea07ad2fd98be0418b51ff9932fa71a42f35894c3a21dd",
+      "canonical_messages_sha256": "768d6ea307c611066a3c780648adffdb7e8ab1603f3e18d5d5a562041caf43d3",
+      "message_content_sha256": [
+        "2e362cbeb2d2ed5cb71a830979b645c56460e95afe00ad3238bf986c0d631936",
+        "e0755d9893e69f873572ab80479946b84bbd23cca0be70f19b0ae81866de629c"
+      ]
+    },
+    {
+      "id": "reconcile-current-city",
+      "task": "reconcile",
+      "canonical_request_sha256": "fda429408655bd25e08a4ca462baf04b52330c783011fc4c50a9297f49c31448",
+      "canonical_messages_sha256": "9337d7933c48843fcd20dfdf002147f208b9d72b6fa83b5f3615c672eefb3232",
+      "message_content_sha256": [
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "7e776632488f374114b64c71dc639803e6de3d5d1cf23c2d81e69a3585b9742f"
+      ]
+    },
+    {
+      "id": "reconcile-late-history",
+      "task": "reconcile",
+      "canonical_request_sha256": "3cc60345bcb5bff1fd4d6953aadf8d4fb51331b2f05af632f0d2f5355efba794",
+      "canonical_messages_sha256": "711d4d26e32c9655b230b775049a350fab56282e01e1b24dd448250e102e91bd",
+      "message_content_sha256": [
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "48fdc4d802fb961d1dfa1dcdc6e13c3cd9e5952e36ea233d78e4c565d04c6a98"
+      ]
+    },
+    {
+      "id": "reconcile-subject-owner",
+      "task": "reconcile",
+      "canonical_request_sha256": "3d5dcd20dec9f767cc25115adb5f82cfd813c3a67be40e9954a29cbd43667396",
+      "canonical_messages_sha256": "5158da0996844504c51075f9f38e230e43e9d03dd15349e8f6906e0951ec67c5",
+      "message_content_sha256": [
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "f385281bf017b71eca326890e84340bb6c59465347c36603cefe212016799a98"
+      ]
+    },
+    {
+      "id": "reconcile-merge-negation-duplicate",
+      "task": "reconcile",
+      "canonical_request_sha256": "cbec8f8eab2e99a1648570b010e5b6063378edf94aae22c3347d00b93caa8a21",
+      "canonical_messages_sha256": "faada49c190be1175f9bb38b06709a988037b4aaee3b37276426ef8eecc3cb82",
+      "message_content_sha256": [
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "c6c25947b69fcda2daf99c485f39d0393bf796be7592b98b8348c2ab9d368163"
+      ]
+    }
+  ],
+  "frozen_payload_sha256": "23b678da4181ff16543cf8262cff820ad038e38978bba3f3e87be24d1c5f0e37"
+}

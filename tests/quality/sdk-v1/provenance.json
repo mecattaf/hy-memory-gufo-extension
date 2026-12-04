@@ -1,0 +1,86 @@
+{
+  "schema": "hymemory.sdk-quality-provenance.v1",
+  "upstream": "https://github.com/Tencent-Hunyuan/Hy-Memory",
+  "commit": "9737431cf8965124b115f0e26cb0ff1e5cafa323",
+  "license": "Apache-2.0",
+  "prompt_bytes": "UTF-8 values extracted with ast.literal_eval from top-level string assignments; no added or stripped newline.",
+  "source_files": [
+    {
+      "path": "hy_memory/prompts/en.py",
+      "sha256": "bb9c451114bf67d5769d27fc741704a2781c58533fcd0cf20d33c9cf602ace56",
+      "bytes": 115878,
+      "url": "https://github.com/Tencent-Hunyuan/Hy-Memory/blob/9737431cf8965124b115f0e26cb0ff1e5cafa323/hy_memory/prompts/en.py"
+    },
+    {
+      "path": "hy_memory/agent/extractor.py",
+      "sha256": "cd06fd5452da5c6f87e59cb359a788b7b349e07e49c408ba6c381fdf539b186e",
+      "bytes": 33981,
+      "url": "https://github.com/Tencent-Hunyuan/Hy-Memory/blob/9737431cf8965124b115f0e26cb0ff1e5cafa323/hy_memory/agent/extractor.py"
+    },
+    {
+      "path": "hy_memory/agent/reconciler.py",
+      "sha256": "85db2ab706735607e1b2985ce218bbc6db6818b9791617949961866cf0ac1db1",
+      "bytes": 72559,
+      "url": "https://github.com/Tencent-Hunyuan/Hy-Memory/blob/9737431cf8965124b115f0e26cb0ff1e5cafa323/hy_memory/agent/reconciler.py"
+    },
+    {
+      "path": "hy_memory/agent/llm_provider.py",
+      "sha256": "54bd01e384abb24ae7f7cdf50e803bf02ed04dc04d90a8073c8c54f35bdf975d",
+      "bytes": 26255,
+      "url": "https://github.com/Tencent-Hunyuan/Hy-Memory/blob/9737431cf8965124b115f0e26cb0ff1e5cafa323/hy_memory/agent/llm_provider.py"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "cb0bf7a8bfb3d8ad32ef3f4223820ca977fa78b78828459ec30af335fb2b60dd",
+      "bytes": 9650,
+      "url": "https://github.com/Tencent-Hunyuan/Hy-Memory/blob/9737431cf8965124b115f0e26cb0ff1e5cafa323/LICENSE"
+    }
+  ],
+  "prompt_constants": {
+    "EXTRACT_SYSTEM_PROMPT": {
+      "file": "source-prompts/EXTRACT_SYSTEM_PROMPT.txt",
+      "sha256": "2e362cbeb2d2ed5cb71a830979b645c56460e95afe00ad3238bf986c0d631936",
+      "bytes": 8209
+    },
+    "EXTRACT_PROMPT": {
+      "file": "source-prompts/EXTRACT_PROMPT.txt",
+      "sha256": "d72586990e9b8cce115cc9092da7ac9bccc47ad990b9d7fe81250dcb45671276",
+      "bytes": 2593
+    },
+    "RECONCILE_PROMPT": {
+      "file": "source-prompts/RECONCILE_PROMPT.txt",
+      "sha256": "bb3dcc2cc65a315d4ce52195a681efbd32527a81d085c61f0fb052799d1a3a85",
+      "bytes": 7367
+    }
+  },
+  "current_source_crosscheck": {
+    "commit": "d8138b501a755f662a024f7e8eb879613eabf1d3",
+    "result": "All three selected string values byte-identical to the historical pin; historical pin remains the evaluated contract."
+  },
+  "sdk_shape": {
+    "language": "auto-detected English; no explicit output-language appendix",
+    "few_shot_enabled": false,
+    "structure_metadata_enabled": false,
+    "enable_intention": true,
+    "extract_messages": [
+      "system EXTRACT_SYSTEM_PROMPT",
+      "user formatted EXTRACT_PROMPT"
+    ],
+    "extract_content_serialization": "json.dumps(new_messages, ensure_ascii=False); supplied content string",
+    "reconcile_messages": [
+      "empty system",
+      "user formatted RECONCILE_PROMPT"
+    ],
+    "reconcile_memory_serialization": "json.dumps(list, ensure_ascii=False, indent=2); existing sorted by memory_at; new memory_at common within each call",
+    "temporal_anchor": "Explicit fixed dates; no wall-clock reads."
+  },
+  "evaluation_overrides": {
+    "temperature": 0,
+    "top_p": 1,
+    "seed": 0,
+    "reasoning_effort": "no_think",
+    "max_new_tokens": 2000,
+    "note": "Greedy determinism replaces SDK temperature 0.1. No forced JSON grammar, few-shot examples, repair, retrieval or SDK postprocessing. These are isolated writer calls, not an end-to-end SDK memory/retrieval evaluation."
+  },
+  "privacy": "All input people, organizations, services and conversations are fictional. No historical private packet content is included."
+}

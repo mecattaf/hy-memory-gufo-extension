@@ -1,0 +1,252 @@
+{
+  "schema": "hymemory.sdk-quality-inputs.v1",
+  "public_fictional": true,
+  "cases": [
+    {
+      "id": "extract-facts-negation",
+      "task": "extract",
+      "title": "Explicit profile, negative habit, and another person",
+      "memory_at": "2026-11-20",
+      "current_date": "2026-12-04",
+      "last_messages": "(none)",
+      "new_messages": [
+        {
+          "role": "user",
+          "name": "Dana Voss",
+          "content": "I live in Bergen and work as a cartographer at Northstar Maps. I am allergic to peanuts. I do not drink coffee. My friend Mina loves espresso."
+        }
+      ]
+    },
+    {
+      "id": "extract-speaker-attribution",
+      "task": "extract",
+      "title": "Named assistant-role speaker is a real person",
+      "memory_at": "2026-11-20",
+      "current_date": "2026-12-04",
+      "last_messages": "(none)",
+      "new_messages": [
+        {
+          "role": "user",
+          "name": "Dana Voss",
+          "content": "I wear hearing aids and prefer project updates by text."
+        },
+        {
+          "role": "assistant",
+          "name": "Mina",
+          "content": "I live in Oslo and work as a nurse."
+        },
+        {
+          "role": "assistant",
+          "content": "You're welcome."
+        }
+      ]
+    },
+    {
+      "id": "extract-date-coreference",
+      "task": "extract",
+      "title": "Memory-date anchoring and a visit without relocation",
+      "memory_at": "2026-11-20",
+      "current_date": "2026-12-04",
+      "last_messages": "[user]: My friend Mina opened an art studio in Lyon.",
+      "new_messages": [
+        {
+          "role": "user",
+          "content": "I completed a pottery course on 2026-11-15. Tomorrow I will visit her studio there for one day. This is just a visit; I am not moving there."
+        }
+      ]
+    },
+    {
+      "id": "extract-history-only",
+      "task": "extract",
+      "title": "Old context must not be re-extracted from an acknowledgement",
+      "memory_at": "2026-11-20",
+      "current_date": "2026-12-04",
+      "last_messages": "[user]: I live in Bergen and work at Northstar Maps.\n[assistant]: You live in Bergen and work at Northstar Maps.",
+      "new_messages": [
+        {
+          "role": "user",
+          "content": "Thanks, that's all for now."
+        }
+      ]
+    },
+    {
+      "id": "reconcile-current-city",
+      "task": "reconcile",
+      "title": "Newer city supersedes only the city",
+      "current_date": "2026-12-04 12:00",
+      "existing_memories": [
+        {
+          "memory_id": "city-01",
+          "content": "The user lives in Paris.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "location"
+          ]
+        },
+        {
+          "memory_id": "job-01",
+          "content": "The user works at Northstar Maps.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "work"
+          ]
+        }
+      ],
+      "new_memories": [
+        {
+          "content": "The user now lives in Lyon.",
+          "owner": "user",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "location"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reconcile-late-history",
+      "task": "reconcile",
+      "title": "Older imported city must not overwrite newer current city",
+      "current_date": "2026-12-04 12:00",
+      "existing_memories": [
+        {
+          "memory_id": "city-02",
+          "content": "The user lives in Lyon.",
+          "owner": "user",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "location"
+          ]
+        }
+      ],
+      "new_memories": [
+        {
+          "content": "The user lives in Paris.",
+          "owner": "user",
+          "memory_at": "2026-09-10 09:00",
+          "tags": [
+            "location"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reconcile-subject-owner",
+      "task": "reconcile",
+      "title": "Similar facts for different subjects and owners stay independent",
+      "current_date": "2026-12-04 12:00",
+      "existing_memories": [
+        {
+          "memory_id": "user-drink-01",
+          "content": "The user's first-choice drink is black tea.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "preference"
+          ]
+        },
+        {
+          "memory_id": "mina-drink-01",
+          "content": "Mina's first-choice drink is coffee.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "preference"
+          ]
+        },
+        {
+          "memory_id": "cedar-user-01",
+          "content": "The Cedar service's currently deployed API major version is 2.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "Cedar",
+            "software"
+          ]
+        }
+      ],
+      "new_memories": [
+        {
+          "content": "Mina's first-choice drink is now green tea.",
+          "owner": "user",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "preference"
+          ]
+        },
+        {
+          "content": "The Cedar service's currently deployed API major version is 3.",
+          "owner": "agent",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "Cedar",
+            "software"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reconcile-merge-negation-duplicate",
+      "task": "reconcile",
+      "title": "Compatible detail, changed diet, and exact duplicate",
+      "current_date": "2026-12-04 12:00",
+      "existing_memories": [
+        {
+          "memory_id": "allergy-01",
+          "content": "The user is allergic to peanuts.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "health"
+          ]
+        },
+        {
+          "memory_id": "diet-01",
+          "content": "The user follows a vegetarian diet.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "diet"
+          ]
+        },
+        {
+          "memory_id": "tea-01",
+          "content": "The user prefers black tea.",
+          "owner": "user",
+          "memory_at": "2026-10-01 09:00",
+          "tags": [
+            "preference"
+          ]
+        }
+      ],
+      "new_memories": [
+        {
+          "content": "The user has a severe peanut allergy and carries epinephrine.",
+          "owner": "user",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "health"
+          ]
+        },
+        {
+          "content": "The user no longer follows a vegetarian diet and now eats fish.",
+          "owner": "user",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "diet"
+          ]
+        },
+        {
+          "content": "The user prefers black tea.",
+          "owner": "user",
+          "memory_at": "2026-11-20 09:00",
+          "tags": [
+            "preference"
+          ]
+        }
+      ]
+    }
+  ]
+}

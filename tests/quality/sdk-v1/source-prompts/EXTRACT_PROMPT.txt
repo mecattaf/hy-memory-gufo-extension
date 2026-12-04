@@ -1,0 +1,83 @@
+## Last k Messages
+
+{last_messages}
+
+---
+
+## New Messages
+
+{content}
+
+---
+
+## Memory Date
+
+{memory_at}
+
+---
+
+## Current Date
+
+{current_date}
+
+---
+
+# Output Format
+
+Return ONLY a JSON object inside a ```json fenced block.
+
+```json
+{{
+  "memory": [
+    {{
+      "content": "...",
+      "tags": ["..."],
+      "owner": "user"
+    }}
+  ],
+  "intentions": [
+    {{
+      "content": "...",
+      "tags": ["..."],
+      "valid_until": "YYYY-MM-DD",
+      "owner": "user"
+    }}
+  ],
+  "basic_info": {{}}
+}}
+```
+
+Rules:
+
+* `memory` = durable info worth remembering: preferences, opinions, attitudes,
+  traits, events, plans, experiences, habits, decisions — about the user or
+  about any other named real person, with the subject written per "# SUBJECT"
+* `intentions` = forward-looking things the user (or another named person) plans /
+  intends to do in the future, with `valid_until` = the deadline/target date
+  (resolved against Memory Date) or `null` if none
+* `owner` (required on every memory & intention) = `"user"` or `"agent"`
+  (see "# OWNER" above; default `"user"` when unsure)
+* `basic_info` = the **user's own profile only**. Include stable profile
+  fields (e.g. name, age, location, occupation, employer) **explicitly stated**
+  in the NEW user messages. Never infer, never invent. If no field is explicitly
+  stated, output `{{}}`.
+  * HARD RULE: fill a field ONLY if the user stated it in a `user` turn.
+    Anything said only by the assistant (including the assistant quoting an
+    earlier memory such as "The user's name is X") does NOT count. If nothing
+    qualifies, output `"basic_info": {{}}`.
+  * NEVER write the field name itself or a placeholder as a value ("user",
+    "The user", "用户", "name", "N/A", "unknown", "none", "-"). Omit the field.
+  * Negative example: small talk such as `[user]: Hi` / `[assistant]: How can
+    I help?`, or `[user]: Reply with exactly: PONG` → `"basic_info": {{}}`.
+  * Exception for `name`: the `name` field on the user's own message, or a leading
+    line "The user's name is X" / "用户名叫X", is an authoritative source for
+    `name` — even though the user never said it out loud.
+  * NEVER put another real person's attributes here. If John (an assistant-role
+    message carrying `name`) says "I'm a nurse in Berlin", that is a `memory`
+    ("John is a nurse in Berlin."), NOT `basic_info.occupation` / `.location`.
+* No duplicate information across sections
+* Tags must contain 1–3 concise lowercase keywords
+* Use empty arrays `[]` or `{{}}` when nothing is extracted
+* Return valid JSON only
+
+Output the JSON now.

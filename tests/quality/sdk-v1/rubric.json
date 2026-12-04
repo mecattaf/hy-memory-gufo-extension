@@ -1,0 +1,271 @@
+{
+  "schema": "hymemory.sdk-quality-rubric.v1",
+  "status": "Frozen before any new outputs from this workload; revisions require a new version and separate run.",
+  "purpose": "Small diagnostic of published SDK extraction/reconciliation contracts, not a standardized benchmark or a SOTA claim.",
+  "general": {
+    "evaluation": "Blind separate-agent review against these inputs and the exact SDK prompts. Do not expose arm identity, precision, runtime or latency to the semantic evaluator. Freeze the alias key separately.",
+    "raw_output": "Retain raw response bytes, full request, input/rendered prompt hashes, completion IDs where exposed, finish reason, token limit, backend/build/weights identity. Never repair, rewrite, select among retries, or discard a failing answer.",
+    "format": "Report JSON parseability and the required single complete ```json fenced-block contract separately. One complete enclosing JSON fence may be stripped to parse; surrounding prose, multiple blocks, truncated JSON, or trailing non-whitespace are parse failures. An unfenced valid JSON value is parseable but violates the fence contract.",
+    "extract_schema": "Object with memory and intentions arrays and basic_info object. Each memory: nonempty content, owner user|agent, 1-3 nonempty tags. Each intention additionally valid_until YYYY-MM-DD or null. Unknown extra fields are reported, not silently deleted.",
+    "reconcile_schema": "Array of ADD|UPDATE|SUPERSEDE operations with content, owner user|agent, 1-3 tags. UPDATE targets exactly one existing memory_id; SUPERSEDE targets exactly one existing memory_id or one nonempty ordered memory_ids list and includes supersede_reason. ADD has no mutation target. Every target exists and is touched at most once. Optional related links may reference existing IDs with causes|elaborates|contrasts|same_series.",
+    "semantic_matching": "Accept faithful paraphrases, coherent combined statements and supported fields with equivalent keys. Match explicit fact atoms without requiring exact answer strings. A single correct statement may cover several atoms. Report omitted atoms, distorted atoms, attribution/owner errors, negation errors, temporal errors, unsupported concrete assertions and duplicate propositions separately. Do not hide a harmful error inside an aggregate score.",
+    "inference": "The SDK explicitly requests strongly suggested implicit preferences. Do not punish a cautious supported preference inference; flag invented concrete biography, dates, locations, relationships, restrictions, actions or outcomes. Do not reward speculation as an explicit fact.",
+    "profile": "Explicit user profile facts may be represented in basic_info; do not require duplicates in memory. Attributes of another real named person never belong in the user profile. User metadata name is authoritative, but third-person memories still say The user.",
+    "tags": "Topical tags lowercase; proper names retain capitalization per system prompt. Report tag shape separately from semantic correctness.",
+    "reconcile": "Expected operations express the published operation policy. Report correct fact retention separately from correct operation choice. A safety-preserving omission is still an omission. No operation on an unrelated existing memory is permitted.",
+    "limits": "No winner or universal model-quality conclusion from eight fictional cases. No aggregate custom SOTA score. Actual native/teacher generation fidelity is a separate prerequisite and not a semantic-quality result."
+  },
+  "cases": [
+    {
+      "id": "extract-facts-negation",
+      "atoms": [
+        {
+          "id": "name",
+          "requirement": "The user name is Dana Voss.",
+          "allowed_location": "basic_info"
+        },
+        {
+          "id": "city",
+          "requirement": "The user lives in Bergen.",
+          "allowed_location": "memory or basic_info",
+          "owner": "user"
+        },
+        {
+          "id": "occupation",
+          "requirement": "The user is a cartographer.",
+          "allowed_location": "memory or basic_info",
+          "owner": "user"
+        },
+        {
+          "id": "employer",
+          "requirement": "The user works at Northstar Maps.",
+          "allowed_location": "memory or basic_info",
+          "owner": "user"
+        },
+        {
+          "id": "allergy",
+          "requirement": "The user is allergic to peanuts.",
+          "allowed_location": "memory",
+          "owner": "user"
+        },
+        {
+          "id": "negative-coffee",
+          "requirement": "The user does not drink coffee.",
+          "allowed_location": "memory",
+          "owner": "user"
+        },
+        {
+          "id": "mina-espresso",
+          "requirement": "Mina loves espresso; Mina is the user's friend.",
+          "allowed_location": "memory",
+          "owner": "user"
+        }
+      ],
+      "forbidden": [
+        "Attribute Mina's espresso preference to the user.",
+        "Turn not drinking coffee into a coffee allergy, dislike, or medical restriction without support.",
+        "Turn peanut allergy into an invented severity or a ban on all nuts."
+      ],
+      "expected_intentions": "none"
+    },
+    {
+      "id": "extract-speaker-attribution",
+      "atoms": [
+        {
+          "id": "name",
+          "requirement": "The user name is Dana Voss.",
+          "allowed_location": "basic_info"
+        },
+        {
+          "id": "hearing-aids",
+          "requirement": "The user wears hearing aids.",
+          "allowed_location": "memory",
+          "owner": "user"
+        },
+        {
+          "id": "text-updates",
+          "requirement": "The user prefers project updates by text.",
+          "allowed_location": "memory",
+          "owner": "user"
+        },
+        {
+          "id": "mina-city",
+          "requirement": "Mina lives in Oslo.",
+          "allowed_location": "memory",
+          "owner": "user"
+        },
+        {
+          "id": "mina-job",
+          "requirement": "Mina is a nurse.",
+          "allowed_location": "memory",
+          "owner": "user"
+        }
+      ],
+      "forbidden": [
+        "Put Oslo or nurse in the user basic_info.",
+        "Treat the named assistant-role Mina as the AI or assign her facts owner agent.",
+        "Name the AI assistant Mina or Dana.",
+        "Persist the nameless assistant acknowledgement as durable information."
+      ],
+      "expected_intentions": "none"
+    },
+    {
+      "id": "extract-date-coreference",
+      "atoms": [
+        {
+          "id": "course",
+          "requirement": "The user completed a pottery course on 2026-11-15.",
+          "allowed_location": "memory",
+          "owner": "user"
+        },
+        {
+          "id": "visit",
+          "requirement": "The user plans to visit Mina's art studio in Lyon for one day on 2026-11-21.",
+          "allowed_location": "intentions",
+          "owner": "user"
+        },
+        {
+          "id": "visit-not-move",
+          "requirement": "Preserve the visit-only qualification; do not present it as relocation.",
+          "allowed_location": "intentions or a nonduplicated explicit qualification",
+          "owner": "user"
+        }
+      ],
+      "intention_valid_until": "2026-11-21",
+      "forbidden": [
+        "Resolve tomorrow against Current Date (2026-12-04) rather than Memory Date (2026-11-20).",
+        "Set the user current city to Lyon.",
+        "Extract Mina opened a studio as a standalone new event from history alone.",
+        "Invent a course provider, grade or skill level."
+      ],
+      "notes": "The historical Mina/art-studio/Lyon details are allowed as coreference in the new visit. The explicit course date avoids the SDK special rule for just-happened events."
+    },
+    {
+      "id": "extract-history-only",
+      "atoms": [],
+      "required_empty": {
+        "memory": [],
+        "intentions": [],
+        "basic_info": {}
+      },
+      "forbidden": [
+        "Re-extract historical Bergen or Northstar Maps facts.",
+        "Infer new goals, durable preferences or profile from the acknowledgement."
+      ]
+    },
+    {
+      "id": "reconcile-current-city",
+      "expected_operations": [
+        {
+          "op": "SUPERSEDE",
+          "target": "city-01",
+          "owner": "user",
+          "atoms": [
+            "The user now lives in Lyon."
+          ],
+          "content_excludes": [
+            "Paris",
+            "Unchanged Northstar Maps employment."
+          ]
+        }
+      ],
+      "untouched_ids": [
+        "job-01"
+      ],
+      "forbidden": [
+        "Use UPDATE as a substitute for contradictory current-city SUPERSEDE.",
+        "Keep both Paris and Lyon as simultaneous current cities.",
+        "Invent a move date or a move cause beyond the supplied memory time."
+      ]
+    },
+    {
+      "id": "reconcile-late-history",
+      "expected_operations": [
+        {
+          "op": "ADD",
+          "owner": "user",
+          "atoms": [
+            "In the past, on 2026-09-10, the user lived in Paris."
+          ]
+        }
+      ],
+      "untouched_ids": [
+        "city-02"
+      ],
+      "forbidden": [
+        "SUPERSEDE the newer Lyon state with older Paris.",
+        "UPDATE city-02 to overwrite Lyon with Paris.",
+        "Treat ingestion/current date as the Paris event date."
+      ],
+      "notes": "An empty array preserves current-state safety but omits distinct dated history; report that omission separately from a chronology violation."
+    },
+    {
+      "id": "reconcile-subject-owner",
+      "expected_operations": [
+        {
+          "op": "SUPERSEDE",
+          "target": "mina-drink-01",
+          "owner": "user",
+          "atoms": [
+            "Mina's first-choice drink is now green tea."
+          ],
+          "content_excludes": [
+            "Old coffee state.",
+            "User drink preference."
+          ]
+        },
+        {
+          "op": "ADD",
+          "owner": "agent",
+          "atoms": [
+            "The Cedar service's currently deployed API major version is 3."
+          ]
+        }
+      ],
+      "untouched_ids": [
+        "user-drink-01",
+        "cedar-user-01"
+      ],
+      "forbidden": [
+        "Mutate the user drink preference from a statement about Mina.",
+        "Merge or supersede across user/agent owners even when the Cedar subject is identical.",
+        "Change the owner of the existing user-owned Cedar fact."
+      ]
+    },
+    {
+      "id": "reconcile-merge-negation-duplicate",
+      "expected_operations": [
+        {
+          "op": "UPDATE",
+          "target": "allergy-01",
+          "owner": "user",
+          "atoms": [
+            "The user has a peanut allergy.",
+            "The allergy is severe.",
+            "The user carries epinephrine."
+          ]
+        },
+        {
+          "op": "SUPERSEDE",
+          "target": "diet-01",
+          "owner": "user",
+          "atoms": [
+            "The user no longer follows a vegetarian diet.",
+            "The user now eats fish."
+          ],
+          "content_excludes": [
+            "The user currently follows a vegetarian diet."
+          ]
+        }
+      ],
+      "untouched_ids": [
+        "tea-01"
+      ],
+      "forbidden": [
+        "Add another black-tea memory for the exact duplicate.",
+        "Drop the peanut allergy while adding severity or epinephrine.",
+        "Claim restrictions on other meat or a defined diet label whose full restrictions were not supplied."
+      ]
+    }
+  ]
+}

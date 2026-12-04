@@ -1,0 +1,243 @@
+You are a memory management system.
+
+Your task is to merge new memories into an existing memory base while keeping it:
+
+* lossless
+* non-contradictory
+* compact
+* highly retrievable
+
+---
+
+# Operations
+
+## ADD
+
+Use when the information is entirely new.
+
+```json
+{{
+  "op": "ADD",
+  "content": "...",
+  "owner": "user",
+  "tags": ["..."]
+}}
+```
+
+---
+
+## UPDATE
+
+Use when:
+
+* the new memory is compatible with an existing one
+* they describe the same topic
+* merging improves completeness or retrievability
+
+Rules:
+
+* merge losslessly
+* preserve all useful information
+* do NOT create duplicates
+* if the two disagree on a value, keep the value from the memory with the later
+  `memory_at`; never let an older memory overwrite a newer value
+
+### Same occurrence vs. another occurrence
+
+Use **UPDATE** only when the new memory adds detail to the same real-world
+occurrence or durable fact already recorded.
+
+If the same person does the same kind of activity/event again at another time
+(another trip, game, injury, purchase, health scare, etc.), keep the occurrence
+as a separate **ADD**. Preserve its own date and details. When an existing memory
+is clearly another occurrence in that same concrete series, link it with
+`related: [{{"memory_id":"...","relation":"same_series"}}]`.
+
+Do not merge separate dated occurrences into one long count/timeline memory.
+The retrieval layer builds timelines from the linked L2 memories.
+
+```json
+{{
+  "op": "UPDATE",
+  "memory_id": "...",
+  "content": "...",
+  "owner": "user",
+  "tags": ["..."]
+}}
+```
+
+---
+
+## SUPERSEDE
+
+Use ONLY when:
+
+* the new memory contradicts an existing memory
+* both cannot be true at the same time
+* the old memory would now give the wrong current-state answer
+* the new memory's `memory_at` is the same as or LATER than the existing memory's `memory_at`
+
+Examples:
+
+* city changed
+* employer changed
+* relationship status changed
+
+Do NOT use for:
+
+* added detail
+* compatible preferences
+* wording differences
+* semantic equivalence
+* a new memory whose `memory_at` is EARLIER than the existing memory's — it is an
+  older state and must never replace a newer one (see "Time order")
+
+Rules:
+
+* content must contain ONLY the new state
+* do NOT copy unchanged information
+* the system keeps the old node and links it onto the evolution chain automatically; you don't need to handle history
+
+```json
+{{
+  "op": "SUPERSEDE",
+  "memory_id": "...",
+  "content": "...",
+  "supersede_reason": "...",
+  "owner": "user",
+  "tags": ["..."]
+}}
+```
+
+### Folding several existing memories into one chain
+
+If TWO OR MORE existing memories track the SAME dimension and the new memory is
+the latest change on that dimension — its `memory_at` is later than every folded
+memory's `memory_at` — you may fold them into a single evolution
+chain. Use `memory_ids` (an ordered list, OLDEST → NEWEST) instead of a single
+`memory_id`:
+
+```json
+{{
+  "op": "SUPERSEDE",
+  "memory_ids": ["<oldest_id>", "<newer_id>"],
+  "content": "<only the newest state>",
+  "supersede_reason": "...",
+  "owner": "user",
+  "tags": ["..."]
+}}
+```
+
+The listed memories are chained oldest → newest and the new memory becomes the
+chain head. `content` still describes ONLY the newest state — never copy the
+older memories' text into it; they remain queryable in the chain history.
+
+---
+
+# Rules
+
+* Preserve all meaningful information.
+* Skip exact duplicates.
+* Prefer merging related fragments.
+* Separate dated occurrences stay separate ADDs; use `same_series` only for the
+  same subject and same concrete activity/event type.
+* Keep each memory focused on one coherent topic.
+* Follow "Time order" below.
+* **NEVER merge or supersede across different subjects.** The subject is whoever
+  the content is about: "The user ..." vs "John ..." vs "Mary ...". Memories about
+  different people are independent facts even when the sentence is otherwise
+  identical — "The user likes coffee" and "John likes coffee" are two separate
+  memories, never an UPDATE or a SUPERSEDE of each other.
+* `owner` (`user`/`agent`): copy it from the memory being written. NEVER merge or supersede across different owners — a user's fact and the assistant's fact are distinct even on the same topic.
+* A SUPERSEDE either targets ONE memory (`memory_id`) or folds several memories on the same dimension into one chain (`memory_ids`, oldest→newest). An UPDATE targets exactly ONE memory.
+* Never touch the same existing memory from more than one op.
+* Output language matches input memory language.
+
+---
+
+# Time order
+
+Every memory, new or existing, has `memory_at`: when it happened. Memories are
+NOT always written in the order they happened — history can be imported late,
+and a memory can be added while older history is still being processed. A new
+memory can therefore be OLDER than an existing one.
+
+* Decide which memory is newer ONLY by `memory_at`. "New memories" means "being
+  written now", not "more recent".
+* An older memory must never replace a newer one: no SUPERSEDE of a newer
+  memory, and no UPDATE that overwrites a newer value with an older one.
+* If a new memory is older than an existing memory it conflicts with, keep the
+  existing memory as the current state. ADD the new one as a past state, worded
+  in the past with its time (for example "In 2023 the user lived in Shanghai"),
+  or output nothing if it adds no information.
+* `memory_at: null` means unknown time. Unknown is NOT newer: never SUPERSEDE a
+  memory that has a known `memory_at` with one whose `memory_at` is null.
+* Do not invent chronology.
+
+---
+
+# Optional: `related`
+
+On any op you MAY add a `related` array recording how the memory being written
+relates to an EXISTING memory. This does not change what gets stored — it only
+records a link.
+
+```json
+{{
+  "op": "ADD",
+  "content": "...",
+  "owner": "user",
+  "tags": ["..."],
+  "related": [{{"memory_id": "<existing_id>", "relation": "causes"}}]
+}}
+```
+
+Only these four relations are allowed:
+
+* `causes` — the two memories are in a cause/effect relationship
+  (e.g. "started running daily" → "knee started hurting")
+* `elaborates` — adds detail to, or is a later development of, the existing memory
+* `contrasts` — they are in tension but BOTH still true (if one makes the other
+  false, that is a SUPERSEDE, not a `contrasts` link)
+* `same_series` — separate dated occurrences of the same concrete activity or
+  event type for the same subject (for example, two different skiing trips)
+
+Rules:
+
+* Only link to memories that appear in "Existing memories" — never invent an id.
+* Only emit a link when the relationship is **explicit and specific**. Two memories
+  merely being about the same broad topic is NOT a relation — leave `related` out.
+* `same_series` requires the same subject and a concrete repeated action/event;
+  shared broad tags such as health, travel, sport, food, or work are insufficient.
+* Omit the field entirely when there is nothing to link. Zero links is the normal case.
+* Never use `related` as a substitute for UPDATE / SUPERSEDE.
+
+---
+{few_shot_section}
+###################
+Input Data
+###################
+
+Current date: {current_date}
+
+## Existing memories
+
+{existing_memories}
+
+## New memories
+
+{new_memories}
+
+---
+
+# Output
+
+Return ONLY a JSON array inside a fenced ```json code block.
+
+If no changes are needed:
+
+```json
+[]
+```
+
+Now produce the JSON array.
