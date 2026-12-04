@@ -119,7 +119,7 @@ void Moe(const TextConfig& c, const detail::LayerWeights& w,
         s.expert_output.data(), count, c.hidden, c.expert_intermediate, stream);
     native::Accumulate(s.expert_output.data(), indices, weights,
                        static_cast<float*>(s.accumulator.data()), count,
-                       c.hidden, !c.fp32_expert_combine, stream);
+                       c.hidden, stream);
   }
   native::FloatToBf16(static_cast<const float*>(s.accumulator.data()),
                       s.branch.data(), rows * c.hidden, stream);
@@ -145,8 +145,7 @@ struct TextDecoder::Impl {
   std::vector<detail::LayerWeights> layers;
   native::Blas blas;
   detail::LayerScratch scratch;
-  native::DeviceBuffer embedded, state, normalized, logits_bf16, logits_float,
-      head_input_float;
+  native::DeviceBuffer embedded, state, normalized, logits_bf16, logits_float;
   Impl(const TensorLookup& source, TextConfig settings,
        std::span<const gufo::core::GgufMappedRegion> regions)
       : config(std::move(settings)) {
@@ -172,10 +171,8 @@ struct TextDecoder::Impl {
     }
     embedding = detail::Load(source, c.tensor_prefix + ".embed_tokens.weight",
                              {c.vocabulary, c.hidden}, upload.get());
-    head = c.fp32_head ? detail::LoadFloat(source, "lm_head.weight",
-                                           {c.vocabulary, c.hidden})
-                       : detail::Load(source, "lm_head.weight",
-                                      {c.vocabulary, c.hidden}, upload.get());
+    head = detail::Load(source, "lm_head.weight", {c.vocabulary, c.hidden},
+                        upload.get());
     final_norm = detail::Load(source, c.tensor_prefix + ".norm.weight",
                               {c.hidden}, upload.get());
     frequencies = native::RopeFrequencies(c.head_dim, c.rope_theta);
@@ -199,28 +196,18 @@ struct TextDecoder::Impl {
   std::size_t ScratchBytes() const noexcept {
     return blas.ScratchBytes() + scratch.Bytes() + embedded.size() +
            state.size() + normalized.size() + logits_bf16.size() +
-           logits_float.size() + head_input_float.size();
+           logits_float.size();
   }
   const float* Project(const void* input, std::size_t rows,
                        hipStream_t stream) {
     const auto count = rows * config.vocabulary;
     logits_float.Resize(count * sizeof(float));
-    if (config.fp32_head) {
-      head_input_float.Resize(rows * config.hidden * 4);
-      native::Bf16ToFloat(input, static_cast<float*>(head_input_float.data()),
-                          rows * config.hidden, stream);
-      blas.LinearFloat(static_cast<const float*>(head_input_float.data()),
-                       static_cast<const float*>(head.data()),
-                       static_cast<float*>(logits_float.data()), rows,
-                       config.vocabulary, config.hidden, stream);
-    } else {
-      logits_bf16.Resize(count * 2);
-      blas.Linear(input, head.data(), logits_bf16.data(), rows,
-                  config.vocabulary, config.hidden, stream);
-      native::Bf16ToFloat(logits_bf16.data(),
-                          static_cast<float*>(logits_float.data()), count,
-                          stream);
-    }
+    logits_bf16.Resize(count * 2);
+    blas.Linear(input, head.data(), logits_bf16.data(), rows, config.vocabulary,
+                config.hidden, stream);
+    native::Bf16ToFloat(logits_bf16.data(),
+                        static_cast<float*>(logits_float.data()), count,
+                        stream);
     return static_cast<const float*>(logits_float.data());
   }
 };
@@ -248,8 +235,8 @@ std::size_t TextDecoder::ScratchBytesForRows(std::size_t rows, std::size_t keys,
       native::Blas::ScratchBytesForAttention(rows, keys, c.query_heads);
   bytes =
       detail::ScratchAdd(bytes, detail::LayerScratch::BytesForRows(rows, c));
-  bytes = detail::ScratchAdd(
-      bytes, detail::ScratchMultiply(rows, c.hidden * (c.fp32_head ? 10 : 6)));
+  bytes =
+      detail::ScratchAdd(bytes, detail::ScratchMultiply(rows, c.hidden * 6));
   return detail::ScratchAdd(
       bytes, detail::ScratchMultiply(logit_rows, c.vocabulary * 6));
 }
@@ -320,6 +307,12 @@ TextOutput TextDecoder::Forward(
     native::WriteKv(t.key.data(), t.value.data(), cache.layers[i].key,
                     cache.layers[i].value, rows, c.key_heads * c.head_dim,
                     start, stream);
+    if (observer) {
+      observer(prefix + ".key.cached", cache.layers[i].key, start + rows,
+               c.key_heads * c.head_dim, ObservationDtype::kBf16);
+      observer(prefix + ".value.cached", cache.layers[i].value, start + rows,
+               c.key_heads * c.head_dim, ObservationDtype::kBf16);
+    }
     s.blas.Attention(
         t.query.data(), cache.layers[i].key, cache.layers[i].value,
         t.attention.data(), rows, start + rows, c.query_heads, c.key_heads,

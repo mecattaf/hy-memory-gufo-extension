@@ -10,7 +10,17 @@
       cargoDeps = pkgs.rustPlatform.importCargoLock {
         lockFile = ./src/hymemory/tokenizer-rs/Cargo.lock;
       };
-      modules = pkgs.runCommand "gufo-hymemory-modules-0.1.0" {} ''
+      moduleJobPools = pkgs.writeText "hymemory-module-job-pools.cmake" ''
+        # Scheduling only; the pinned Gufo SDK selects compilers and flags.
+        set(CMAKE_JOB_POOLS "hymemory_compile=2;hymemory_link=1" CACHE STRING "Bound Hy-Memory module build jobs" FORCE)
+        set(CMAKE_JOB_POOL_COMPILE "hymemory_compile" CACHE STRING "" FORCE)
+        set(CMAKE_JOB_POOL_LINK "hymemory_link" CACHE STRING "" FORCE)
+      '';
+      modules = pkgs.runCommand "gufo-hymemory-modules-0.1.0" {
+        # These native scheduling controls apply only to this Nix module build.
+        CMAKE_TOOLCHAIN_FILE = moduleJobPools;
+        CARGO_BUILD_JOBS = "2";
+      } ''
         export CARGO_HOME="$TMPDIR/cargo-home"
         mkdir -p "$CARGO_HOME"
         cat > "$CARGO_HOME/config.toml" <<CARGO_CONFIG

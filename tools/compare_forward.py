@@ -73,7 +73,8 @@ def stage_key(name: str) -> tuple[int, int, str]:
         except ValueError:
             return (3, 0, name)
         sequence = ["norm1", "query", "key", "value", "query.norm", "key.norm",
-                    "query.rope", "key.rope", "attention.scores", "attention.softmax",
+                    "query.rope", "key.rope", "key.cached", "value.cached",
+                    "attention.scores", "attention.softmax",
                     "attention.probabilities", "attention", "attention.out", "mid",
                     "norm2", "router.logits", "router.weights", "router.ids",
                     "mlp.routed", "mlp.shared", "mlp.out", ""]

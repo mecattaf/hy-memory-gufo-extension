@@ -110,9 +110,57 @@ Generic in-memory test profiles retain their explicit CPU formula.
 Independent source review also found that aligned widths such as 2,052
 use a distinct ROCm Gmem traversal: the final four values stay together in
 one thread's vector instead of becoming four scalar-tail contributions.
-The candidate now follows that dispatch too. Its rotary and aligned-width
-GPU checks remain separate pending gates; neither follows from the existing
-2,049-token result.
+The candidate follows that dispatch too. Its rotary and aligned-width
+GPU checks were kept as separate gates; neither was inferred from the
+earlier 2,049-token result.
+
+Both later bounded gates pass: the frequency-profile candidate matches all
+40 common selected stages and the five full 2,049-token states/logits; the
+2,052-token aligned-width control matches all five full states/logits.
+The latter used native math source SHA-256
+`0a6c4f6ddc08dd5c4fe6a0be9e9fd501fb0ce2f62e03445d494192613be98660`
+and eval binary SHA-256
+`606fcb9bffcf1576aa66526b3197d8532fd10603566e5115a8cf5035428deeb1`.
+These are two-layer gates, not a 16,384-token or full-model generation claim.
+
+## Cached decoding
+
+The full five-case PV-only replay produces exactly the teacher's decoded
+answers and reaches actual EOS in every case. Strict token parity still
+fails: quickstart emits 70 IDs versus 68, first differing at index 14;
+no-inference emits 57 versus 56, first differing at index 15. Temporal,
+multilingual and multiturn IDs match exactly. Identical decoded text does
+not satisfy this strict numerical gate.
+
+The next diagnostic forces the unchanged full-model teacher's token prefix
+into both caches and observes a single query after identical history. A
+one-token prefix isolates the transition from the already qualified prompt;
+a 14-token prefix inspects the quickstart divergence. Comparison requires
+matching complete prompt IDs, forced prefix IDs, the captured token and its
+absolute cache position. Full cached K/V tensors are observed before eager
+attention. The oracle's arithmetic and frozen generation outputs remain
+unchanged.
+
+The first-update control localized the remaining error before any cache
+history drift: normalization, projections, rotary outputs and complete
+cached K/V tensors matched, but one of 3,232 first-layer scores differed
+(`7.8125` versus `7.78125`). A fixed-input QK probe reproduced that exact
+single difference with either hipBLAS storage layout. All tested hipBLASLt
+layouts matched the unchanged teacher. The independent fixed-input cached
+PV check matched for every variant, so no additional materialization or PV
+change was needed.
+
+Using cached Lt plans for QK as well as PV makes both forced-prefix controls
+match all 44 common stages and every one of their 120,832 logits exactly.
+The 100-token prefill control still matches all 40 stages and 12,083,200
+logits; the original frozen Torch operator fixture and all 11 session/cache
+checks pass with freshly linked binaries. Native math source SHA-256 is
+`197b630e45076bd7296fc4ebccf5666fafed186d866b213fb023bf30cd92b6a0`;
+the captured eval binary is
+`102b9b02b5b9150264c91ff4f9f4fae597d01bc0dad7139c56b6ef3892564ef5`.
+The same explicit 80 MiB workspace serves all Lt operations; no new GPU
+scratch or ordinary BLAS handle is needed. Full-model EOS replay and the
+remaining context gates are separate qualification work.
 
 ## Full-model startup
 

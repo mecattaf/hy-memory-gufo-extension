@@ -546,15 +546,13 @@ __global__ void GatherKernel(const Bf16* input, const std::uint32_t* rows,
 }
 __global__ void AccumulateKernel(const Bf16* values, const std::uint32_t* rows,
                                  const float* weights, float* accumulator,
-                                 std::size_t width, bool round_each_add) {
+                                 std::size_t width) {
   const auto row = std::size_t(blockIdx.x);
   for (std::size_t i = threadIdx.x; i < width; i += blockDim.x) {
     const auto offset = std::size_t(rows[row]) * width + i;
-    float term = Read(values[row * width + i]) * weights[row];
-    if (round_each_add)
-      term = Rounded(term);
+    const float term = Rounded(Read(values[row * width + i]) * weights[row]);
     const float combined = accumulator[offset] + term;
-    accumulator[offset] = round_each_add ? Rounded(combined) : combined;
+    accumulator[offset] = Rounded(combined);
   }
 }
 
@@ -783,11 +781,10 @@ void Gather(const void* input, const std::uint32_t* rows, void* output,
 }
 void Accumulate(const void* values, const std::uint32_t* rows,
                 const float* weights, float* accumulator, std::size_t count,
-                std::size_t width, bool round_each_add, hipStream_t stream) {
+                std::size_t width, hipStream_t stream) {
   if (count)
     AccumulateKernel<<<Int(count), kThreads, 0, stream>>>(
-        static_cast<const Bf16*>(values), rows, weights, accumulator, width,
-        round_each_add);
+        static_cast<const Bf16*>(values), rows, weights, accumulator, width);
 }
 
 struct Blas::Impl {
@@ -807,36 +804,28 @@ struct Blas::Impl {
     }
   };
   hipblasLtHandle_t handle = nullptr;
-  hipblasHandle_t bmm = nullptr;
   DeviceBuffer workspace{kWorkspaceBytes}, scores;
   std::map<std::tuple<std::size_t, std::size_t, std::size_t, bool>,
            std::unique_ptr<Plan>>
       plans;
-  std::map<std::tuple<std::size_t, std::size_t, std::size_t, std::size_t,
+  std::map<std::tuple<bool, std::size_t, std::size_t, std::size_t, std::size_t,
                       std::size_t>,
            std::unique_ptr<Plan>>
-      pv_plans;
+      attention_plans;
   Impl() {
     try {
       LtCheck(hipblasLtCreate(&handle), "create Hy-Memory hipBLASLt handle");
-      LtCheck(hipblasCreate(&bmm), "create Hy-Memory attention BLAS handle");
-      LtCheck(hipblasSetWorkspace(bmm, workspace.data(), workspace.size()),
-              "bind bounded Hy-Memory attention workspace");
     } catch (...) {
       if (handle)
         gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
-      if (bmm)
-        gufo::hip::LogCleanupError(hipblasDestroy(bmm));
       throw;
     }
   }
   ~Impl() {
-    pv_plans.clear();
+    attention_plans.clear();
     plans.clear();
     if (handle)
       gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
-    if (bmm)
-      gufo::hip::LogCleanupError(hipblasDestroy(bmm));
   }
   Plan& Resolve(std::size_t rows, std::size_t out, std::size_t in, bool fp32) {
     const auto key = std::make_tuple(rows, out, in, fp32);
@@ -887,55 +876,62 @@ struct Blas::Impl {
     plan->algorithm = result.algo;
     return *plans.emplace(key, std::move(plan)).first->second;
   }
-  Plan& ResolvePv(std::size_t queries, std::size_t keys, std::size_t heads,
-                  std::size_t key_heads, std::size_t dimension) {
+  Plan& ResolveAttention(bool query_key, std::size_t queries, std::size_t keys,
+                         std::size_t heads, std::size_t key_heads,
+                         std::size_t dimension) {
     const auto key =
-        std::make_tuple(queries, keys, heads, key_heads, dimension);
-    if (auto found = pv_plans.find(key); found != pv_plans.end())
+        std::make_tuple(query_key, queries, keys, heads, key_heads, dimension);
+    if (auto found = attention_plans.find(key); found != attention_plans.end())
       return *found->second;
+    const auto inner = query_key ? dimension : keys;
+    const auto out_width = query_key ? keys : dimension;
     auto plan = std::make_unique<Plan>();
     LtCheck(hipblasLtMatmulDescCreate(&plan->operation, HIPBLAS_COMPUTE_32F,
                                       HIP_R_32F),
-            "create Hy-Memory PV descriptor");
+            "create Hy-Memory attention descriptor");
+    const auto transpose_a = query_key ? HIPBLAS_OP_T : HIPBLAS_OP_N;
     const auto ordinary = HIPBLAS_OP_N;
-    for (auto attribute :
-         {HIPBLASLT_MATMUL_DESC_TRANSA, HIPBLASLT_MATMUL_DESC_TRANSB})
-      LtCheck(hipblasLtMatmulDescSetAttribute(plan->operation, attribute,
-                                              &ordinary, sizeof(ordinary)),
-              "set Hy-Memory PV operation");
+    LtCheck(hipblasLtMatmulDescSetAttribute(plan->operation,
+                                            HIPBLASLT_MATMUL_DESC_TRANSA,
+                                            &transpose_a, sizeof(transpose_a)),
+            "set Hy-Memory attention operationA");
+    LtCheck(hipblasLtMatmulDescSetAttribute(plan->operation,
+                                            HIPBLASLT_MATMUL_DESC_TRANSB,
+                                            &ordinary, sizeof(ordinary)),
+            "set Hy-Memory attention operationB");
     LtCheck(hipblasLtMatrixLayoutCreate(&plan->weight, HIP_R_16BF, dimension,
                                         keys, Int(key_heads * dimension)),
-            "create Hy-Memory PV value layout");
-    LtCheck(hipblasLtMatrixLayoutCreate(&plan->input, HIP_R_16BF, keys, queries,
-                                        Int(heads * keys)),
-            "create Hy-Memory PV probability layout");
-    LtCheck(hipblasLtMatrixLayoutCreate(&plan->output, HIP_R_16BF, dimension,
-                                        queries, Int(heads * dimension)),
-            "create Hy-Memory PV output layout");
+            "create Hy-Memory attention value layout");
+    LtCheck(hipblasLtMatrixLayoutCreate(&plan->input, HIP_R_16BF, inner,
+                                        queries, Int(heads * inner)),
+            "create Hy-Memory attention probability layout");
+    LtCheck(hipblasLtMatrixLayoutCreate(&plan->output, HIP_R_16BF, out_width,
+                                        queries, Int(heads * out_width)),
+            "create Hy-Memory attention output layout");
     const int batch = Int(heads / key_heads);
     for (const auto [layout, stride] :
          {std::pair{plan->weight, std::int64_t{0}},
-          std::pair{plan->input, static_cast<std::int64_t>(keys)},
-          std::pair{plan->output, static_cast<std::int64_t>(dimension)}}) {
+          std::pair{plan->input, static_cast<std::int64_t>(inner)},
+          std::pair{plan->output, static_cast<std::int64_t>(out_width)}}) {
       LtCheck(hipblasLtMatrixLayoutSetAttribute(
                   layout, HIPBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch,
                   sizeof(batch)),
-              "set Hy-Memory PV batch count");
+              "set Hy-Memory attention batch count");
       LtCheck(hipblasLtMatrixLayoutSetAttribute(
                   layout, HIPBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &stride,
                   sizeof(stride)),
-              "set Hy-Memory PV batch stride");
+              "set Hy-Memory attention batch stride");
     }
     hipblasLtMatmulPreference_t preference = nullptr;
     LtCheck(hipblasLtMatmulPreferenceCreate(&preference),
-            "create Hy-Memory PV preference");
+            "create Hy-Memory attention preference");
     constexpr auto bytes = kWorkspaceBytes;
     const auto status = hipblasLtMatmulPreferenceSetAttribute(
         preference, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &bytes,
         sizeof(bytes));
     if (status != HIPBLAS_STATUS_SUCCESS) {
       gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
-      LtCheck(status, "set Hy-Memory PV workspace");
+      LtCheck(status, "set Hy-Memory attention workspace");
     }
     // Pinned Torch ROCm bgemm requests one Lt heuristic with an 80 MiB
     // workspace limit and leaves alignment/reduction preferences at defaults.
@@ -945,12 +941,12 @@ struct Blas::Impl {
         handle, plan->operation, plan->weight, plan->input, plan->output,
         plan->output, preference, 1, &result, &returned);
     gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
-    LtCheck(heuristic, "select Hy-Memory PV algorithm");
+    LtCheck(heuristic, "select Hy-Memory attention algorithm");
     if (returned != 1 || result.state != HIPBLAS_STATUS_SUCCESS)
       throw std::runtime_error(
-          "hipBLASLt has no Hy-Memory PV algorithm for this shape");
+          "hipBLASLt has no Hy-Memory attention algorithm for this shape");
     plan->algorithm = result.algo;
-    return *pv_plans.emplace(key, std::move(plan)).first->second;
+    return *attention_plans.emplace(key, std::move(plan)).first->second;
   }
   void Linear(const void* input, const void* weight, void* output,
               std::size_t rows, std::size_t out, std::size_t in, bool fp32,
@@ -1006,27 +1002,23 @@ void Blas::Attention(
   (void)ScratchBytesForAttention(queries, keys, heads);
   impl_->scores.Resize(queries * heads * keys * sizeof(Bf16));
   auto* scores = static_cast<Bf16*>(impl_->scores.data());
-  LtCheck(hipblasSetStream(impl_->bmm, stream),
-          "bind Hy-Memory attention stream");
-  // The documented hipBLAS user workspace prevents an unaccounted handle
-  // allocation. BMM and Lt matmuls run sequentially on this same stream.
-  LtCheck(hipblasSetWorkspace(impl_->bmm, impl_->workspace.data(),
-                              impl_->workspace.size()),
-          "bind bounded Hy-Memory attention workspace");
+  // QK, PV and affine Lt matmuls use this same stream and explicit bounded
+  // workspace. No additional BLAS handle or hidden handle workspace is needed.
   constexpr float alpha = 1.F, beta = 0.F;
   const auto group_heads = heads / key_heads;
+  auto& qk =
+      impl_->ResolveAttention(true, queries, keys, heads, key_heads, dimension);
   for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
     const auto head = kv_head * group_heads;
-    LtCheck(hipblasGemmStridedBatchedEx(
-                impl_->bmm, HIPBLAS_OP_T, HIPBLAS_OP_N, Int(keys), Int(queries),
-                Int(dimension), &alpha,
-                static_cast<const Bf16*>(key) + kv_head * dimension, HIP_R_16BF,
-                Int(key_heads * dimension), 0,
-                static_cast<const Bf16*>(query) + head * dimension, HIP_R_16BF,
-                Int(heads * dimension), dimension, &beta, scores + head * keys,
-                HIP_R_16BF, Int(heads * keys), keys, Int(group_heads),
-                HIPBLAS_COMPUTE_32F, HIPBLAS_GEMM_DEFAULT),
-            "Hy-Memory eager QK bmm");
+    auto* destination = scores + head * keys;
+    LtCheck(
+        hipblasLtMatmul(
+            impl_->handle, qk.operation, &alpha,
+            static_cast<const Bf16*>(key) + kv_head * dimension, qk.weight,
+            static_cast<const Bf16*>(query) + head * dimension, qk.input, &beta,
+            destination, qk.output, destination, qk.output, &qk.algorithm,
+            impl_->workspace.data(), impl_->workspace.size(), stream),
+        "Hy-Memory eager QK bmm");
   }
   EagerScaleMaskKernel<<<Blocks(queries * heads * keys), kThreads, 0, stream>>>(
       scores, queries * heads * keys, keys, heads, scale, causal, start);
@@ -1065,7 +1057,8 @@ void Blas::Attention(
   }
   if (observer)
     observer("attention.probabilities", scores, queries, heads * keys);
-  auto& pv = impl_->ResolvePv(queries, keys, heads, key_heads, dimension);
+  auto& pv = impl_->ResolveAttention(false, queries, keys, heads, key_heads,
+                                     dimension);
   for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
     const auto head = kv_head * group_heads;
     // Column-major Y[D,Q] = V[D,K] P[K,Q]. Token-major cache/output

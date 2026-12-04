@@ -92,12 +92,15 @@ void Layout(hipblasLtMatrixLayout_t* layout, std::size_t rows,
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::cerr
-        << "usage: hymemory_pv_probe TEACHER_DIR OUTPUT_DIR WORKSPACE_BYTES\n";
+  if (argc != 4 && argc != 5) {
+    std::cerr << "usage: hymemory_pv_probe TEACHER_DIR OUTPUT_DIR "
+                 "WORKSPACE_BYTES [qk]\n";
     return 2;
   }
   try {
+    const bool qk = argc == 5;
+    if (qk && std::string(argv[4]) != "qk")
+      throw std::invalid_argument("unknown attention diagnostic phase");
     const std::filesystem::path source(argv[1]), output(argv[2]);
     if (std::filesystem::exists(output))
       throw std::invalid_argument("refusing existing PV output directory");
@@ -105,13 +108,25 @@ int main(int argc, char** argv) {
     const auto queries = metadata.find("input_ids")->items().size();
     if (!queries || queries > 4097)
       throw std::invalid_argument("PV diagnostic permits at most 4097 queries");
-    const auto keys = queries;
+    const auto start = metadata.member_size("start_position", 0);
+    const auto keys = start + queries;
+    const auto inner = qk ? kDimension : keys;
+    const auto out_width = qk ? keys : kDimension;
+    if (keys > 16384)
+      throw std::invalid_argument(
+          "PV diagnostic exceeds released context capacity");
     std::vector<std::size_t> selected;
-    for (const auto& value : metadata.find("detail_query_rows")->items()) {
-      const auto row = value.as_size(queries);
-      if (row >= queries)
-        throw std::invalid_argument("invalid selected teacher row");
-      selected.push_back(row);
+    if (const auto* rows = metadata.find("detail_query_rows");
+        rows && rows->is_array() && !rows->items().empty()) {
+      for (const auto& value : rows->items()) {
+        const auto row = value.as_size(queries);
+        if (row >= queries)
+          throw std::invalid_argument("invalid selected teacher row");
+        selected.push_back(row);
+      }
+    } else {
+      for (std::size_t row = 0; row < queries; ++row)
+        selected.push_back(row);
     }
     if (selected.empty())
       throw std::invalid_argument("PV diagnostic requires selected query rows");
@@ -119,16 +134,23 @@ int main(int argc, char** argv) {
     if (!workspace_bytes || workspace_bytes > (256ULL << 20))
       throw std::invalid_argument(
           "PV workspace must be between 1 byte and 256 MiB");
-    const auto v = ReadTeacher(source / "text.block.0.value.f32",
-                               keys * kKvHeads * kDimension);
+    const auto v =
+        ReadTeacher(source / (qk      ? "text.block.0.key.cached.f32"
+                              : start ? "text.block.0.value.cached.f32"
+                                      : "text.block.0.value.f32"),
+                    keys * kKvHeads * kDimension);
     const auto p =
-        ReadTeacher(source / "text.block.0.attention.probabilities.f32",
-                    kHeads * selected.size() * keys);
-    const auto expected = ReadTeacher(source / "text.block.0.attention.f32",
-                                      selected.size() * kHeads * kDimension);
+        ReadTeacher(source / (qk ? "text.block.0.query.rope.f32"
+                                 : "text.block.0.attention.probabilities.f32"),
+                    kHeads * selected.size() * inner);
+    const auto expected =
+        ReadTeacher(source / (qk ? "text.block.0.attention.scores.f32"
+                                 : "text.block.0.attention.f32"),
+                    selected.size() * kHeads * out_width);
     std::filesystem::create_directories(output);
     auto report = j::Value::object();
     report["schema"] = "hymemory.pv-layout-probe.v1";
+    report["phase"] = qk ? "qk" : "pv";
     report["queries"] = static_cast<unsigned long long>(queries);
     report["keys"] = static_cast<unsigned long long>(keys);
     report["heads"] = static_cast<unsigned long long>(kHeads);
@@ -146,12 +168,13 @@ int main(int argc, char** argv) {
     constexpr float alpha = 1.F, beta = 0.F;
     for (const std::string mode :
          {"hipblas.token-major", "hipblas.head-major", "hipblaslt.head-major",
-          "hipblaslt.token-major"}) {
+          "hipblaslt.token-major", "hipblaslt.token-major-adjusted"}) {
       auto item = j::Value::object();
       item["name"] = mode;
       const bool head_major = mode.ends_with(".head-major");
+      const bool adjusted = mode.ends_with("-adjusted") && queries == 1;
       try {
-        std::vector<Word> probabilities(queries * kHeads * keys, 0);
+        std::vector<Word> probabilities(queries * kHeads * inner, 0);
         std::vector<Word> values(head_major ? kHeads * keys * kDimension
                                             : v.size());
         if (head_major) {
@@ -166,15 +189,16 @@ int main(int argc, char** argv) {
           values = v;
         for (std::size_t head = 0; head < kHeads; ++head)
           for (std::size_t row = 0; row < selected.size(); ++row)
-            for (std::size_t key = 0; key < keys; ++key) {
+            for (std::size_t key = 0; key < inner; ++key) {
               const auto destination =
-                  head_major ? (head * queries + selected[row]) * keys + key
-                             : (selected[row] * kHeads + head) * keys + key;
+                  head_major ? (head * queries + selected[row]) * inner + key
+                             : (selected[row] * kHeads + head) * inner + key;
               probabilities[destination] =
-                  p[(head * selected.size() + row) * keys + key];
+                  p[qk ? (row * kHeads + head) * inner + key
+                       : (head * selected.size() + row) * inner + key];
             }
         n::DeviceBuffer device_p, device_v,
-            device_out(queries * kHeads * kDimension * 2);
+            device_out(queries * kHeads * out_width * 2);
         device_p.Upload(std::as_bytes(std::span(probabilities)));
         device_v.Upload(std::as_bytes(std::span(values)));
         if (mode.starts_with("hipblaslt.")) {
@@ -183,9 +207,10 @@ int main(int argc, char** argv) {
                                           HIP_R_32F),
                 "create PV operation");
           const auto ordinary = HIPBLAS_OP_N;
-          Check(hipblasLtMatmulDescSetAttribute(plan.operation,
-                                                HIPBLASLT_MATMUL_DESC_TRANSA,
-                                                &ordinary, sizeof(ordinary)),
+          const auto transpose_a = qk ? HIPBLAS_OP_T : HIPBLAS_OP_N;
+          Check(hipblasLtMatmulDescSetAttribute(
+                    plan.operation, HIPBLASLT_MATMUL_DESC_TRANSA, &transpose_a,
+                    sizeof(transpose_a)),
                 "set PV transposeA");
           Check(hipblasLtMatmulDescSetAttribute(plan.operation,
                                                 HIPBLASLT_MATMUL_DESC_TRANSB,
@@ -195,11 +220,12 @@ int main(int argc, char** argv) {
           Layout(&plan.a, kDimension, keys,
                  head_major ? kDimension : kKvHeads * kDimension,
                  head_major ? keys * kDimension : 0, batches);
-          Layout(&plan.b, keys, queries, head_major ? keys : kHeads * keys,
-                 head_major ? queries * keys : keys, batches);
-          Layout(&plan.c, kDimension, queries,
-                 head_major ? kDimension : kHeads * kDimension,
-                 head_major ? queries * kDimension : kDimension, batches);
+          Layout(&plan.b, inner, queries,
+                 (head_major || adjusted) ? inner : kHeads * inner,
+                 head_major ? queries * inner : inner, batches);
+          Layout(&plan.c, out_width, queries,
+                 (head_major || adjusted) ? out_width : kHeads * out_width,
+                 head_major ? queries * out_width : out_width, batches);
           Check(hipblasLtMatmulPreferenceCreate(&plan.preference),
                 "create PV preference");
           const std::size_t bytes = workspace_bytes;
@@ -224,13 +250,13 @@ int main(int argc, char** argv) {
                ++group) {
             const auto head = group * batches;
             auto* destination = static_cast<Word*>(device_out.data()) +
-                                (head_major ? 0 : head * kDimension);
+                                (head_major ? 0 : head * out_width);
             Check(hipblasLtMatmul(handles.lt, plan.operation, &alpha,
                                   static_cast<const Word*>(device_v.data()) +
                                       (head_major ? 0 : group * kDimension),
                                   plan.a,
                                   static_cast<const Word*>(device_p.data()) +
-                                      (head_major ? 0 : head * keys),
+                                      (head_major ? 0 : head * inner),
                                   plan.b, &beta, destination, plan.c,
                                   destination, plan.c, &heuristic.algo,
                                   workspace.data(), bytes, nullptr),
@@ -243,25 +269,25 @@ int main(int argc, char** argv) {
             const auto head = group * batches;
             Check(
                 hipblasGemmStridedBatchedEx(
-                    handles.blas, HIPBLAS_OP_N, HIPBLAS_OP_N, kDimension,
-                    queries, keys, &alpha,
+                    handles.blas, qk ? HIPBLAS_OP_T : HIPBLAS_OP_N,
+                    HIPBLAS_OP_N, out_width, queries, inner, &alpha,
                     static_cast<const Word*>(device_v.data()) +
                         (head_major ? 0 : group * kDimension),
                     HIP_R_16BF, head_major ? kDimension : kKvHeads * kDimension,
                     head_major ? keys * kDimension : 0,
                     static_cast<const Word*>(device_p.data()) +
-                        (head_major ? 0 : head * keys),
-                    HIP_R_16BF, head_major ? keys : kHeads * keys,
-                    head_major ? queries * keys : keys, &beta,
+                        (head_major ? 0 : head * inner),
+                    HIP_R_16BF, head_major ? inner : kHeads * inner,
+                    head_major ? queries * inner : inner, &beta,
                     static_cast<Word*>(device_out.data()) +
-                        (head_major ? 0 : head * kDimension),
-                    HIP_R_16BF, head_major ? kDimension : kHeads * kDimension,
-                    head_major ? queries * kDimension : kDimension, batches,
+                        (head_major ? 0 : head * out_width),
+                    HIP_R_16BF, head_major ? out_width : kHeads * out_width,
+                    head_major ? queries * out_width : out_width, batches,
                     HIPBLAS_COMPUTE_32F, HIPBLAS_GEMM_DEFAULT),
                 "run PV hipBLAS");
           }
         }
-        std::vector<Word> result(queries * kHeads * kDimension),
+        std::vector<Word> result(queries * kHeads * out_width),
             saved(expected.size());
         n::Check(hipMemcpy(result.data(), device_out.data(), device_out.size(),
                            hipMemcpyDeviceToHost),
@@ -270,18 +296,31 @@ int main(int argc, char** argv) {
         float max_abs = 0.F;
         for (std::size_t row = 0; row < selected.size(); ++row)
           for (std::size_t head = 0; head < kHeads; ++head)
-            for (std::size_t d = 0; d < kDimension; ++d) {
+            for (std::size_t d = 0; d < out_width; ++d) {
               const auto src =
-                  head_major ? (head * queries + selected[row]) * kDimension + d
-                             : (selected[row] * kHeads + head) * kDimension + d;
-              const auto dst = (row * kHeads + head) * kDimension + d;
+                  head_major ? (head * queries + selected[row]) * out_width + d
+                             : (selected[row] * kHeads + head) * out_width + d;
+              const auto dst = (row * kHeads + head) * out_width + d;
               saved[dst] = result[src];
-              if (saved[dst] != expected[dst]) {
+              if (qk) {
+                const float value =
+                    std::bit_cast<float>(std::uint32_t(saved[dst]) << 16);
+                const auto scaled = std::bit_cast<std::uint32_t>(
+                    value * (1.F / std::sqrt(float(kDimension))));
+                saved[dst] =
+                    d > start + selected[row]
+                        ? Word{0xff7fU}
+                        : static_cast<Word>(
+                              (scaled + 0x7fffU + ((scaled >> 16) & 1U)) >> 16);
+              }
+              const auto expected_index =
+                  qk ? (head * selected.size() + row) * out_width + d : dst;
+              if (saved[dst] != expected[expected_index]) {
                 ++mismatches;
                 const auto a =
                     std::bit_cast<float>(std::uint32_t(saved[dst]) << 16);
-                const auto b =
-                    std::bit_cast<float>(std::uint32_t(expected[dst]) << 16);
+                const auto b = std::bit_cast<float>(
+                    std::uint32_t(expected[expected_index]) << 16);
                 max_abs = std::max(max_abs, std::abs(a - b));
               }
             }

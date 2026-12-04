@@ -32,11 +32,6 @@ struct TextConfig {
   float epsilon = 1e-5F;
   float rope_theta = 11158840.F;
   float router_scale = 2.826F;
-  // Baseline follows corrected upstream Transformers eager arithmetic:
-  // weighted routed terms and each routed addition round to BF16. The final
-  // routed + shared addition is computed in FP32 before rounding to BF16.
-  bool fp32_expert_combine = false;
-  bool fp32_head = false;
   std::string tensor_prefix = "model";
 };
 

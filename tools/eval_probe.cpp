@@ -206,8 +206,10 @@ int main(int argc, char** argv) {
         return;
       const bool attention = name.ends_with(".attention.scores") ||
                              name.ends_with(".attention.probabilities");
+      const bool cached =
+          name.ends_with(".key.cached") || name.ends_with(".value.cached");
       const bool selected =
-          inner && !capture_query_rows.empty() &&
+          inner && !cached && !capture_query_rows.empty() &&
           std::find(capture_full_stages.begin(), capture_full_stages.end(),
                     name) == capture_full_stages.end();
       if (selected && rows != capture_rows)

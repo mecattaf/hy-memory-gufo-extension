@@ -61,9 +61,11 @@ void Route(const float* logits, const float* bias, std::uint32_t* experts,
            std::size_t top_k, float scaling, hipStream_t stream);
 void Gather(const void* input, const std::uint32_t* rows, void* output,
             std::size_t count, std::size_t width, hipStream_t stream);
+// Published eager arithmetic rounds each weighted term and routed addition
+// to BF16; the F32 storage contains those exactly rounded BF16 values.
 void Accumulate(const void* values, const std::uint32_t* rows,
                 const float* weights, float* accumulator, std::size_t count,
-                std::size_t width, bool round_each_add, hipStream_t stream);
+                std::size_t width, hipStream_t stream);
 
 class Blas {
 public:

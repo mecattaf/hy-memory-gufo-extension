@@ -199,10 +199,11 @@ def main() -> None:
         decode_prefix_ids = None
         past_key_values = None
         warm_seconds = 0.0
-        if args.decode_prefix_ids:
-            if not args.case or len(args.case) != 1:
+        if args.decode_prefix_ids or "decode_prefix_ids" in case:
+            if args.decode_prefix_ids and (not args.case or len(args.case) != 1):
                 raise ValueError("--decode-prefix-ids requires exactly one --case")
-            supplied = json.loads(args.decode_prefix_ids.read_text())
+            supplied = (json.loads(args.decode_prefix_ids.read_text())
+                        if args.decode_prefix_ids else case["decode_prefix_ids"])
             decode_prefix_ids = supplied if isinstance(supplied, list) else supplied["ids"]
             if (not decode_prefix_ids or
                 any(type(token) is not int or not 0 <= token < len(tokenizer)
@@ -236,8 +237,10 @@ def main() -> None:
         if decode_prefix_ids is not None:
             input_record.update({"prompt_input_ids": prompt_input_ids,
                                  "decode_prefix_ids": decode_prefix_ids,
-                                 "decode_prefix_file_sha256": sha256(args.decode_prefix_ids),
+                                 "decode_prefix_source_sha256": sha256(args.decode_prefix_ids or args.cases),
+                                 "decode_prefix_provenance": case.get("decode_prefix_provenance"),
                                  "captured_position": len(prompt_input_ids) + len(decode_prefix_ids) - 1,
+                                 "start_position": len(prompt_input_ids) + len(decode_prefix_ids) - 1,
                                  "generated_index_to_predict": len(decode_prefix_ids)})
         (destination / "input.json").write_text(json.dumps(input_record, ensure_ascii=False, indent=2) + "\n")
         ids = torch.tensor([input_ids], dtype=torch.long, device="cuda")
@@ -376,6 +379,7 @@ def main() -> None:
                     **({"prompt_input_ids": prompt_input_ids,
                         "decode_prefix_ids": decode_prefix_ids,
                         "captured_position": len(prompt_input_ids) + len(decode_prefix_ids) - 1,
+                        "start_position": len(prompt_input_ids) + len(decode_prefix_ids) - 1,
                         "generated_index_to_predict": len(decode_prefix_ids),
                         "warm_seconds": warm_seconds,
                         "forward_mode": "forced-prefix cached one-query"}

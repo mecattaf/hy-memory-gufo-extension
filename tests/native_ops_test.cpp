@@ -84,7 +84,7 @@ void ExpertAccumulation() {
   hymemory::native::Accumulate(
       terms.data(), static_cast<const std::uint32_t*>(indices.data()),
       static_cast<const float*>(weights.data()),
-      static_cast<float*>(accumulator.data()), 2, 2, true, nullptr);
+      static_cast<float*>(accumulator.data()), 2, 2, nullptr);
   const auto actual = Readback<float>(accumulator, 4);
   const std::vector<float> source{0.101F, -0.02F, 0.3F, 0.04F};
   const std::vector<float> old{0.5F, 0.6F, 0.7F, 0.8F};
