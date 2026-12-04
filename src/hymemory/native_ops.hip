@@ -343,19 +343,88 @@ __global__ void EagerScaleMaskKernel(Bf16* scores, std::size_t count,
   }
 }
 
-__global__ void EagerSoftmaxKernel(Bf16* scores, std::size_t keys) {
-  __shared__ float shared[kThreads / kWave];
-  auto* row = scores + std::size_t(blockIdx.x) * keys;
-  float maximum = -INFINITY;
+// Match the pinned Torch ROCm SoftMax.cu fast kernels for K > 2048.
+// They use 512 threads, ILP=4, __expf, shuffle-down block reductions,
+// and an inverse-sum multiplication epilogue. The BSD notice is retained.
+template <bool Maximum>
+__device__ float TorchSoftmaxBlockReduce(float value, float* shared) {
+  constexpr float lowest = -3.4028234663852886e38F;
+  for (unsigned offset = kWave / 2; offset; offset /= 2) {
+    const float other = __shfl_down(value, offset, kWave);
+    if constexpr (Maximum) value = value > other ? value : other;
+    else value += other;
+  }
+  __syncthreads();
+  const auto lane = threadIdx.x % kWave;
+  const auto warp = threadIdx.x / kWave;
+  if (lane == 0) shared[warp] = value;
+  __syncthreads();
+  value = threadIdx.x < blockDim.x / kWave ? shared[lane]
+                                          : (Maximum ? lowest : 0.F);
+  if (warp == 0) {
+    for (unsigned offset = kWave / 2; offset; offset /= 2) {
+      const float other = __shfl_down(value, offset, kWave);
+      if constexpr (Maximum) value = value > other ? value : other;
+      else value += other;
+    }
+  }
+  if (threadIdx.x == 0) shared[0] = value;
+  __syncthreads();
+  return shared[0];
+}
+
+template <bool Exponentiate>
+__device__ float TorchSoftmaxCombine(float accumulator, Bf16 raw,
+                                     float maximum) {
+  const float value = Read(raw);
+  if constexpr (Exponentiate) return accumulator + __expf(value - maximum);
+  else return accumulator > value ? accumulator : value;
+}
+
+template <bool Exponentiate>
+__device__ float TorchSoftmaxIlpReduce(const Bf16* row, std::size_t keys,
+                                      std::size_t shift, float maximum) {
+  float accumulator = Exponentiate ? 0.F : -3.4028234663852886e38F;
+  std::size_t size = keys, base = 0;
+  if (shift) {
+    if (threadIdx.x >= shift)
+      accumulator = TorchSoftmaxCombine<Exponentiate>(
+          accumulator, row[threadIdx.x - shift], maximum);
+    base = blockDim.x - shift;
+    size = keys + shift - blockDim.x;
+  }
+  const auto tail = size % (4 * blockDim.x);
+  for (std::size_t vector = threadIdx.x; vector * 4 < size - tail;
+       vector += blockDim.x) {
+#pragma unroll
+    for (unsigned i = 0; i < 4; ++i)
+      accumulator = TorchSoftmaxCombine<Exponentiate>(
+          accumulator, row[base + vector * 4 + i], maximum);
+  }
+  for (std::size_t i = size - tail + threadIdx.x; i < size; i += blockDim.x)
+    accumulator = TorchSoftmaxCombine<Exponentiate>(
+        accumulator, row[base + i], maximum);
+  return accumulator;
+}
+
+__global__ void EagerLargeSoftmaxKernel(Bf16* scores, std::size_t keys,
+                                       std::size_t queries, std::size_t heads) {
+  __shared__ float shared[512 / kWave];
+  const auto token_major_row = std::size_t(blockIdx.x);
+  auto* row = scores + token_major_row * keys;
+  // Torch's converted FP32 scores are contiguous H,Q,K. Match their
+  // 16-byte alignment prefix even though native scores remain Q,H,K BF16.
+  const auto query = token_major_row / heads;
+  const auto head = token_major_row % heads;
+  const auto torch_row = head * queries + query;
+  const auto shift = (torch_row * keys) % 4;
+  const auto local_maximum = TorchSoftmaxIlpReduce<false>(row, keys, shift, 0.F);
+  const auto maximum = TorchSoftmaxBlockReduce<true>(local_maximum, shared);
+  const auto local_sum = TorchSoftmaxIlpReduce<true>(row, keys, shift, maximum);
+  const auto sum = TorchSoftmaxBlockReduce<false>(local_sum, shared);
+  const float inverse = 1.F / sum;
   for (std::size_t i = threadIdx.x; i < keys; i += blockDim.x)
-    maximum = fmaxf(maximum, Read(row[i]));
-  maximum = Reduce(maximum, shared, true);
-  float sum = 0.F;
-  for (std::size_t i = threadIdx.x; i < keys; i += blockDim.x)
-    sum += expf(Read(row[i]) - maximum);
-  sum = Reduce(sum, shared);
-  for (std::size_t i = threadIdx.x; i < keys; i += blockDim.x)
-    row[i] = Round(expf(Read(row[i]) - maximum) / sum);
+    row[i] = Round(__expf(Read(row[i]) - maximum) * inverse);
 }
 
 // Reduction/element traversal follows PyTorch a8ec1f47 PersistentSoftmax.cuh.
@@ -889,8 +958,8 @@ void Blas::Attention(
     }
 #undef HYMEMORY_SOFTMAX_CASE
   } else {
-    EagerSoftmaxKernel<<<Int(queries * heads), kThreads, 0, stream>>>(scores,
-                                                                      keys);
+    EagerLargeSoftmaxKernel<<<Int(queries * heads), 512, 0, stream>>>(
+        scores, keys, queries, heads);
   }
   if (observer)
     observer("attention.probabilities", scores, queries, heads * keys);

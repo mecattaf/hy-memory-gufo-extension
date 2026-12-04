@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "native_ops.hpp"
@@ -146,7 +147,8 @@ struct TextDecoder::Impl {
   detail::LayerScratch scratch;
   native::DeviceBuffer embedded, state, normalized, logits_bf16, logits_float,
       head_input_float;
-  Impl(const TensorLookup& source, TextConfig settings)
+  Impl(const TensorLookup& source, TextConfig settings,
+       std::span<const gufo::core::GgufMappedRegion> regions)
       : config(std::move(settings)) {
     const auto& c = config;
     if (!c.layers || !c.hidden || !c.intermediate || !c.expert_intermediate ||
@@ -154,20 +156,38 @@ struct TextDecoder::Impl {
         !c.experts || !c.experts_per_token || c.experts_per_token > c.experts ||
         c.first_dense_layers > c.layers || c.head_dim % 2)
       throw std::invalid_argument("invalid Hy-Memory decoder configuration");
+    // All layer owners exist before queuing uploads. Move assignment of the
+    // completed layer cannot allocate, and failure paths drain its local
+    // buffers before destruction. The native uploader's local lifetime also
+    // drains before this constructor's member buffers unwind.
+    static_assert(std::is_nothrow_move_constructible_v<detail::LayerWeights>);
+    static_assert(std::is_nothrow_move_assignable_v<detail::LayerWeights>);
+    layers.resize(c.layers);
+    std::unique_ptr<gufo::hip::WeightUpload> upload;
+    if (!regions.empty()) {
+      std::string error;
+      upload = gufo::hip::WeightUpload::Create(regions, &error);
+      if (!upload)
+        throw std::runtime_error("Hy-Memory weight upload: " + error);
+    }
     embedding = detail::Load(source, c.tensor_prefix + ".embed_tokens.weight",
-                             {c.vocabulary, c.hidden});
+                             {c.vocabulary, c.hidden}, upload.get());
     head = c.fp32_head ? detail::LoadFloat(source, "lm_head.weight",
                                            {c.vocabulary, c.hidden})
                        : detail::Load(source, "lm_head.weight",
-                                      {c.vocabulary, c.hidden});
-    final_norm =
-        detail::Load(source, c.tensor_prefix + ".norm.weight", {c.hidden});
+                                      {c.vocabulary, c.hidden}, upload.get());
+    final_norm = detail::Load(source, c.tensor_prefix + ".norm.weight",
+                              {c.hidden}, upload.get());
     frequencies = native::RopeFrequencies(c.head_dim, c.rope_theta);
-    layers.reserve(c.layers);
     for (std::size_t i = 0; i < c.layers; ++i)
-      layers.push_back(detail::LoadLayer(
+      layers[i] = detail::LoadLayer(
           source, c.tensor_prefix + ".layers." + std::to_string(i), c,
-          i >= c.first_dense_layers));
+          i >= c.first_dense_layers, upload.get());
+    if (upload) {
+      std::string error;
+      if (!upload->Finish(&error))
+        throw std::runtime_error("Hy-Memory weight upload: " + error);
+    }
   }
   std::size_t ResidentBytes() const noexcept {
     std::size_t total =
@@ -205,8 +225,9 @@ struct TextDecoder::Impl {
   }
 };
 
-TextDecoder::TextDecoder(TensorLookup source, TextConfig config)
-    : impl_(std::make_unique<Impl>(source, std::move(config))) {}
+TextDecoder::TextDecoder(TensorLookup source, TextConfig config,
+                         std::span<const gufo::core::GgufMappedRegion> regions)
+    : impl_(std::make_unique<Impl>(source, std::move(config), regions)) {}
 TextDecoder::~TextDecoder() = default;
 const TextConfig& TextDecoder::config() const noexcept {
   return impl_->config;

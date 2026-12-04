@@ -3,6 +3,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <gufo/ext/platform/fs.hpp>
 #include <iostream>
 #include <span>
 #include <stdexcept>
@@ -98,8 +99,31 @@ std::size_t LoaderChecks(const j::Value& config) {
       missing_refused = true;
     }
     Require(missing_refused, "missing tensor lookup was accepted");
+    const auto regions = files.WeightUploadRegions();
+    Require(regions.size() == 2, "native upload regions lost a shard");
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      const auto& region = regions[i];
+      const auto& tensor = i ? b : a;
+      Require(region.size == std::filesystem::file_size(region.source_path) &&
+                  gufo::platform::FileValid(region.file_descriptor),
+              "native upload region has no readable mapped-file handle");
+      const auto offset =
+          reinterpret_cast<std::uintptr_t>(tensor.bytes.data()) -
+          reinterpret_cast<std::uintptr_t>(region.data);
+      Require(
+          offset <= region.size && tensor.bytes.size() <= region.size - offset,
+          "native upload tensor does not belong to its mapped region");
+      std::array<std::byte, 4> disk{};
+      std::error_code error;
+      Require(
+          gufo::platform::ReadAt(region.file_descriptor, offset, disk.data(),
+                                 disk.size(), error) == disk.size() &&
+              !error &&
+              std::equal(disk.begin(), disk.end(), tensor.bytes.begin()),
+          "native uploader's file range differs from mapped tensor bytes");
+    }
   }
-  std::size_t checks = 4;
+  std::size_t checks = 5;
   WriteShard(temporary.path / "second.safetensors", first, bf16);
   bool duplicate_refused = false;
   try {

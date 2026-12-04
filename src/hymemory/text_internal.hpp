@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdio>
+#include <gufo/ext/experimental/weight_upload.hpp>
+#include <gufo/ext/host.hpp>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -38,12 +41,53 @@ inline TensorView Require(const TensorLookup& source, const std::string& name,
     throw std::invalid_argument(name + ": incompatible released tensor");
   return tensor;
 }
+inline void DrainUploads(gufo::hip::WeightUpload* upload) noexcept {
+  if (upload) {
+    try {
+      std::string error;
+      if (!upload->Finish(&error)) {
+        try {
+          gufo::ext::Host{}.Log(gufo::ext::LogLevel::kError,
+                                "hymemory.weight-upload", error);
+        } catch (...) {
+          std::fprintf(stderr, "Hy-Memory upload drain failed: %s\n",
+                       error.c_str());
+        }
+      }
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "Hy-Memory upload drain threw: %s\n", error.what());
+    } catch (...) {
+      std::fputs("Hy-Memory upload drain threw an unknown exception\n", stderr);
+    }
+  }
+}
+inline void CopyWeight(std::span<const std::byte> bytes, void* destination,
+                       gufo::hip::WeightUpload* upload) {
+  if (upload) {
+    std::string error;
+    if (!upload->CopyMapped(bytes.data(), bytes.size(), destination, &error))
+      throw std::runtime_error("Hy-Memory weight upload: " + error);
+  } else {
+    native::Check(hipMemcpy(destination, bytes.data(), bytes.size(),
+                            hipMemcpyHostToDevice),
+                  "upload HyMemory tensor");
+  }
+}
 inline native::DeviceBuffer Load(const TensorLookup& source,
                                  const std::string& name,
-                                 std::initializer_list<std::uint64_t> shape) {
+                                 std::initializer_list<std::uint64_t> shape,
+                                 gufo::hip::WeightUpload* upload = nullptr) {
   auto tensor = Require(source, name, shape, gufo::safetensors::Dtype::kBF16);
   native::DeviceBuffer result;
-  result.Upload(tensor.bytes);
+  try {
+    result.Resize(tensor.bytes.size());
+    CopyWeight(tensor.bytes, result.data(), upload);
+  } catch (...) {
+    // CopyMapped can fail after queuing a partial tensor. Its destination
+    // must stay alive until all native worker streams have drained.
+    DrainUploads(upload);
+    throw;
+  }
   return result;
 }
 inline native::DeviceBuffer LoadFloat(
@@ -85,59 +129,68 @@ struct LayerWeights {
 };
 inline LayerWeights LoadLayer(const TensorLookup& source,
                               const std::string& prefix, const TextConfig& c,
-                              bool sparse) {
+                              bool sparse,
+                              gufo::hip::WeightUpload* upload = nullptr) {
   LayerWeights w;
-  w.sparse = sparse;
-  w.intermediate = sparse ? c.expert_intermediate : c.intermediate;
-  w.input_norm = Load(source, prefix + ".input_layernorm.weight", {c.hidden});
-  w.post_norm =
-      Load(source, prefix + ".post_attention_layernorm.weight", {c.hidden});
-  w.query = Load(source, prefix + ".self_attn.q_proj.weight",
-                 {c.query_heads * c.head_dim, c.hidden});
-  w.key = Load(source, prefix + ".self_attn.k_proj.weight",
-               {c.key_heads * c.head_dim, c.hidden});
-  w.value = Load(source, prefix + ".self_attn.v_proj.weight",
+  try {
+    const auto load = [&](const std::string& name,
+                          std::initializer_list<std::uint64_t> shape) {
+      return Load(source, name, shape, upload);
+    };
+    w.sparse = sparse;
+    w.intermediate = sparse ? c.expert_intermediate : c.intermediate;
+    w.input_norm = load(prefix + ".input_layernorm.weight", {c.hidden});
+    w.post_norm = load(prefix + ".post_attention_layernorm.weight", {c.hidden});
+    w.query = load(prefix + ".self_attn.q_proj.weight",
+                   {c.query_heads * c.head_dim, c.hidden});
+    w.key = load(prefix + ".self_attn.k_proj.weight",
                  {c.key_heads * c.head_dim, c.hidden});
-  w.attention_output = Load(source, prefix + ".self_attn.o_proj.weight",
-                            {c.hidden, c.query_heads * c.head_dim});
-  w.query_norm =
-      Load(source, prefix + ".self_attn.q_norm.weight", {c.head_dim});
-  w.key_norm = Load(source, prefix + ".self_attn.k_norm.weight", {c.head_dim});
-  const auto mlp = prefix + (sparse ? ".mlp.shared_mlp" : ".mlp");
-  w.gate = Load(source, mlp + ".gate_proj.weight", {w.intermediate, c.hidden});
-  w.up = Load(source, mlp + ".up_proj.weight", {w.intermediate, c.hidden});
-  w.down = Load(source, mlp + ".down_proj.weight", {c.hidden, w.intermediate});
-  if (sparse) {
-    w.router = LoadFloat(source, prefix + ".mlp.router.gate.weight",
-                         {c.experts, c.hidden});
-    w.expert_bias =
-        LoadFloat(source, prefix + ".mlp.expert_bias", {c.experts}, true);
-    const auto expert_bytes = c.expert_intermediate * c.hidden * 2;
-    w.expert_gate_up.Resize(c.experts * expert_bytes * 2);
-    w.expert_down.Resize(c.experts * expert_bytes);
-    for (std::size_t expert = 0; expert < c.experts; ++expert) {
-      const auto p = prefix + ".mlp.experts." + std::to_string(expert);
-      for (auto [suffix, destination] :
-           {std::pair{".gate_proj.weight",
-                      static_cast<std::byte*>(w.expert_gate_up.data()) +
-                          expert * expert_bytes * 2},
-            std::pair{".up_proj.weight",
-                      static_cast<std::byte*>(w.expert_gate_up.data()) +
-                          (expert * 2 + 1) * expert_bytes},
-            std::pair{".down_proj.weight",
-                      static_cast<std::byte*>(w.expert_down.data()) +
-                          expert * expert_bytes}}) {
-        const auto tensor =
-            suffix == std::string_view(".down_proj.weight")
-                ? Require(source, p + suffix, {c.hidden, c.expert_intermediate},
-                          gufo::safetensors::Dtype::kBF16)
-                : Require(source, p + suffix, {c.expert_intermediate, c.hidden},
-                          gufo::safetensors::Dtype::kBF16);
-        native::Check(hipMemcpy(destination, tensor.bytes.data(), expert_bytes,
-                                hipMemcpyHostToDevice),
-                      "upload Hy-Memory routed expert");
+    w.value = load(prefix + ".self_attn.v_proj.weight",
+                   {c.key_heads * c.head_dim, c.hidden});
+    w.attention_output = load(prefix + ".self_attn.o_proj.weight",
+                              {c.hidden, c.query_heads * c.head_dim});
+    w.query_norm = load(prefix + ".self_attn.q_norm.weight", {c.head_dim});
+    w.key_norm = load(prefix + ".self_attn.k_norm.weight", {c.head_dim});
+    const auto mlp = prefix + (sparse ? ".mlp.shared_mlp" : ".mlp");
+    w.gate = load(mlp + ".gate_proj.weight", {w.intermediate, c.hidden});
+    w.up = load(mlp + ".up_proj.weight", {w.intermediate, c.hidden});
+    w.down = load(mlp + ".down_proj.weight", {c.hidden, w.intermediate});
+    if (sparse) {
+      w.router = LoadFloat(source, prefix + ".mlp.router.gate.weight",
+                           {c.experts, c.hidden});
+      w.expert_bias =
+          LoadFloat(source, prefix + ".mlp.expert_bias", {c.experts}, true);
+      const auto expert_bytes = c.expert_intermediate * c.hidden * 2;
+      w.expert_gate_up.Resize(c.experts * expert_bytes * 2);
+      w.expert_down.Resize(c.experts * expert_bytes);
+      for (std::size_t expert = 0; expert < c.experts; ++expert) {
+        const auto p = prefix + ".mlp.experts." + std::to_string(expert);
+        for (auto [suffix, destination] :
+             {std::pair{".gate_proj.weight",
+                        static_cast<std::byte*>(w.expert_gate_up.data()) +
+                            expert * expert_bytes * 2},
+              std::pair{".up_proj.weight",
+                        static_cast<std::byte*>(w.expert_gate_up.data()) +
+                            (expert * 2 + 1) * expert_bytes},
+              std::pair{".down_proj.weight",
+                        static_cast<std::byte*>(w.expert_down.data()) +
+                            expert * expert_bytes}}) {
+          const auto tensor = suffix == std::string_view(".down_proj.weight")
+                                  ? Require(source, p + suffix,
+                                            {c.hidden, c.expert_intermediate},
+                                            gufo::safetensors::Dtype::kBF16)
+                                  : Require(source, p + suffix,
+                                            {c.expert_intermediate, c.hidden},
+                                            gufo::safetensors::Dtype::kBF16);
+          CopyWeight(tensor.bytes, destination, upload);
+        }
       }
     }
+  } catch (...) {
+    // w owns destinations from earlier queued tensors, including packed
+    // expert slices. Drain before unwinding this local owner.
+    DrainUploads(upload);
+    throw;
   }
   return w;
 }

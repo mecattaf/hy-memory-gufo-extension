@@ -37,9 +37,10 @@ version/checksum/source/license inventory is in
 [RUST-DEPENDENCIES.json](docs/RUST-DEPENDENCIES.json).
 
 Model installation downloads about 60.1 GB. All model files are pinned by
-revision, size and SHA-256 in `models.lock.json`. Loading retains the original
-BF16 tensors; the released FP32 expert correction bias stays FP32. Routing
-uses FP32. Arithmetic details and reference compatibility adaptations are in
+revision, size and SHA-256 in `models.lock.json`. Ordinary model weights retain
+their original BF16 representation. Router gate weights are losslessly
+upcast from BF16 to FP32 for routing; the released FP32 expert correction
+bias stays FP32. Arithmetic details and reference compatibility adaptations are in
 [MODEL-CONTRACTS.md](docs/MODEL-CONTRACTS.md).
 
 The default is greedy, non-reasoning memory writing. Supply extraction or

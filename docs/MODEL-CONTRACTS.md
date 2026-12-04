@@ -7,10 +7,12 @@ external memory framework; the model itself is not a persistent memory store.
 
 ## Precision
 
-The input is the publisher's original safetensors checkpoint. BF16 model
-weights remain BF16; FP32 checkpoint tensors retain FP32. There is no GGUF
+The input is the publisher's original safetensors checkpoint. Ordinary model
+weights retain their BF16 representation. Router gate weights are losslessly
+upcast from the checkpoint's BF16 to FP32 for the routing projection; the
+original FP32 expert correction bias retains FP32. There is no GGUF
 conversion, embedding quantization, or quantized expert path in this provider.
-Routing logits and correction bias use FP32. Expert products, routed
+Routing logits use FP32. Expert products, routed
 accumulation and the output head follow the pinned eager implementation's
 BF16 behavior; the configured final routed-plus-shared addition uses FP32
 before conversion back to BF16. Exact arithmetic and parity are acceptance
@@ -23,6 +25,14 @@ and weight license. The installer lock contains 57 files totaling
 60,142,902,199 bytes. The research acquisition also retains the original
 9,184-byte README: 58 files totaling 60,142,911,383 bytes. Model weights are
 not bundled in the extension source.
+
+File-backed startup uses Gufo's public `WeightUpload` service with borrowed
+handles from the original mappings. It reads into bounded staging buffers
+and copies the original BF16 tensor ranges, including packed expert slices.
+The initializer waits for all queued transfers before returning, and failure
+paths drain transfers before their destination buffers are destroyed. Small
+FP32 router conversions retain their synchronous upload path. Full-file
+content hashing and its ordered cache identity reduction are unchanged.
 
 ## Architecture
 

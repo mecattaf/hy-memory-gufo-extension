@@ -3,6 +3,7 @@
 #pragma once
 
 #include <filesystem>
+#include <gufo/ext/gguf_reader.hpp>
 #include <gufo/ext/json.hpp>
 #include <gufo/ext/platform/mapped_file.hpp>
 #include <map>
@@ -30,6 +31,9 @@ public:
   TensorView Find(std::string_view name) const;
   bool Contains(std::string_view name) const;
   TensorLookup Lookup() const;
+  // Borrowed mapped-file regions for Gufo's native bounded weight uploader.
+  // ModelFiles must outlive the upload; tensor bytes are not touched here.
+  std::vector<gufo::core::GgufMappedRegion> WeightUploadRegions() const;
   // Content identity includes all weights, processor/tokenizer and templates.
   // It is computed on the inference host, never in the cheap discovery probe.
   const std::string& Identity() const;

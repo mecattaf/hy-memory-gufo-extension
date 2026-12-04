@@ -17,7 +17,7 @@ source qualification must be repeated on the artifact proposed for review.
 | Check | Observed result | Scope |
 | --- | --- | --- |
 | Model metadata | Pass: one original config and 40 incompatible mutations rejected | Weight-free graph, type, token, routing, RoPE and precision-profile validation |
-| Loader integration follow-up | Pass: seven checks using tiny real safetensors shards | BF16/FP32 payload/layout, inventory/missing tensors, duplicate names, traversal and payload extent rejection; no model/GPU required |
+| Loader integration follow-up | Pass: eight checks using tiny real safetensors shards | BF16/FP32 payload/layout, inventory/missing tensors, duplicate names, traversal, payload bounds and native-upload descriptor/range agreement; no model/GPU required |
 | Tokenizer | Pass: 22 encoding and 11 template cases plus native request negative controls | Pinned tokenizer/Jinja comparison; model numerical fidelity is separate |
 | Native operator test | Pass: routing, weighted BF16 accumulation and eager causal GQA | Small real-GPU cases against independent CPU formulas; not a full-checkpoint parity result |
 | Component cache | Pass: all 11 checks | Real GPU KV/frontier bytes, reversed transfer pieces, incomplete restore, failure latch/reset, repeated restore, slot state isolation, geometry/position rejection and mutation guards |

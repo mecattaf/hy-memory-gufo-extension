@@ -36,6 +36,8 @@ def main() -> int:
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--model", default="hy-memory-30b-a3b")
     parser.add_argument("--manifest", type=Path, help="Optional public text cases, each with a messages array")
+    parser.add_argument("--generation-reference", type=Path,
+                        help="Frozen five-case independent generation fixture")
     parser.add_argument("--max-tokens", type=int, default=128)
     parser.add_argument("--context", type=int, default=4096)
     parser.add_argument("--port", type=int, default=8747)
@@ -74,6 +76,11 @@ def main() -> int:
               for value in messages]
     if hashes[0] == hashes[1]:
         raise SystemExit("request isolation requires different inputs")
+    generation_reference = None
+    if args.generation_reference:
+        generation_reference = json.loads(args.generation_reference.read_text())
+        if len(generation_reference.get("cases", [])) != 5:
+            raise SystemExit("generation reference must contain all five frozen cases")
     args.out.mkdir(parents=True)
     report = {"schema": "hymemory.serving-qualification.v1", "status": "running",
               "gufo_revision": GUFO_REVISION, "harness_files_sha256": GUFO_HARNESS_FILES,
@@ -84,6 +91,12 @@ def main() -> int:
               "context": args.context, "advertised_execution_plan": "serial",
               "model_revision": "64a460a94d5498b7316fb02395c72d01c47a7347",
               "gufo_binary_sha256": hashlib.sha256(args.gufo_bin.read_bytes()).hexdigest()}
+    if generation_reference is not None:
+        report["generation_reference"] = {
+            "fixture_sha256": hashlib.sha256(args.generation_reference.read_bytes()).hexdigest(),
+            "claim": "exact HTTP content and stop; token IDs and EOS identity require the runner batch",
+            "cases": {},
+        }
     report_lock = threading.RLock()
 
     def save():
@@ -202,6 +215,34 @@ def main() -> int:
             recovered = request(server, "after-invalid-input", messages[0])
             require(recovered.completion_sha256 == cold.completion_sha256,
                     "recovery_after_invalid_input_exact")
+
+            if generation_reference is not None:
+                for case in generation_reference["cases"]:
+                    budget = max(256, case["max_new_tokens"])
+                    response = post(server, {
+                        "model": args.model, "messages": case["messages"],
+                        "stream": False, "cache_prompt": False,
+                        "max_tokens": budget, "reasoning_effort": "none",
+                        **benchmark_sampling(0, "gufo"),
+                    })
+                    choice = response["choices"][0]
+                    content = choice["message"]["content"]
+                    usage = response["usage"]
+                    report["generation_reference"]["cases"][case["name"]] = {
+                        "expected_prompt_tokens": len(case["input_ids"]),
+                        "expected_generated_tokens_including_eos": len(case["generated_ids"]),
+                        "http_prompt_tokens": usage.get("prompt_tokens"),
+                        "http_completion_tokens": usage.get("completion_tokens"),
+                        "requested_max_tokens": budget,
+                        "finish_reason": choice["finish_reason"],
+                        "expected_text_sha256": hashlib.sha256(case["output_text"].encode()).hexdigest(),
+                        "actual_text_sha256": hashlib.sha256(content.encode()).hexdigest(),
+                        "output_text": content,
+                    }
+                    require(content == case["output_text"],
+                            f"reference_{case['name']}_content_exact")
+                    require(choice["finish_reason"] == "stop",
+                            f"reference_{case['name']}_stopped")
 
             # Exercise the host's schema support and deterministic sampled replay.
             grammar_messages = [{"role": "user", "content": "Return JSON with answer equal to 7."}]

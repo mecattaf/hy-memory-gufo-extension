@@ -43,12 +43,19 @@ def main() -> None:
     parser.add_argument("--trace", action="store_true", help="Write all prompt hidden states and last-row logits")
     parser.add_argument("--trace-detail", type=int, action="append", default=[],
                         help="Also trace operator outputs for this layer index")
+    parser.add_argument("--trace-query-rows",
+                        help="Comma-separated token rows for detail traces; post-layer/final/logits remain full")
     parser.add_argument("--expected-transformers", default="5.23.0")
     parser.add_argument("--expected-modeling-sha256",
                         default="be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8")
     args = parser.parse_args()
     if args.logits_to_keep is not None and args.logits_to_keep < 0:
         raise ValueError("--logits-to-keep must be nonnegative")
+    selected_rows = None
+    if args.trace_query_rows is not None:
+        selected_rows = [int(value) for value in args.trace_query_rows.split(",")]
+        if not selected_rows or min(selected_rows) < 0 or len(set(selected_rows)) != len(selected_rows):
+            raise ValueError("--trace-query-rows requires unique nonnegative rows")
     if transformers.__version__ != args.expected_transformers:
         raise SystemExit(f"Expected Transformers {args.expected_transformers}, got {transformers.__version__}")
     if not torch.cuda.is_available():
@@ -58,6 +65,7 @@ def main() -> None:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = False
+    torch.backends.cuda.preferred_blas_library("cublaslt")
     source = inspect.getfile(HYV3ForCausalLM)
     if sha256(Path(source)) != args.expected_modeling_sha256:
         raise SystemExit("The installed HYV3 implementation differs from the pinned reference source")
@@ -158,6 +166,7 @@ def main() -> None:
         "buffer_elements_by_dtype": elements_by_dtype(model.buffers()),
         "vocabulary_size": len(tokenizer), "logit_width": config.vocab_size,
         "layer_limit": args.layer_limit, "trace_instrumented": args.trace,
+        "trace_query_rows": selected_rows,
         "logits_to_keep": args.logits_to_keep,
         "omitted_later_layer_keys": sorted(omitted_layer_keys),
     }
@@ -186,23 +195,34 @@ def main() -> None:
             "ids": input_ids, "token_ids_override": bool(args.token_ids),
             "rendered_ids": rendered_ids}, ensure_ascii=False, indent=2) + "\n")
         ids = torch.tensor([input_ids], dtype=torch.long, device="cuda")
+        if selected_rows is not None and max(selected_rows) >= len(input_ids):
+            raise ValueError("A selected trace row exceeds the input length")
+        row_indices = (torch.tensor(selected_rows, dtype=torch.long, device="cuda")
+                       if selected_rows is not None else None)
         trace = {}
         source_dtypes = {}
         hooks = []
         restore_functions = []
         if args.trace:
             active_layer = [None]
-            def snapshot(stage, value, head_major=False):
+            def snapshot(stage, value, head_major=False, select_rows=True):
                 source_dtypes[stage] = str(value.dtype)
                 if head_major:
                     value = value.transpose(1, 2).contiguous()
                     value = value.reshape(value.shape[0], value.shape[1], -1)
+                # Selection observes already-computed tensors; it does not
+                # change the model inputs, outputs, or any attention math.
+                # Attention matrices remain [head, selected-query, key];
+                # normal operator outputs remain token-major.
+                if select_rows and row_indices is not None:
+                    value = value.index_select(-2, row_indices)
                 trace[stage] = value.detach().to("cpu", torch.float32).reshape(-1, value.shape[-1]).numpy()
-            def save(name, head_major=False, input_value=False, tuple_index=0):
+            def save(name, head_major=False, input_value=False, tuple_index=0,
+                     select_rows=True):
                 def hook(module, inputs, output):
                     value = inputs[0] if input_value else output
                     value = value[tuple_index] if isinstance(value, tuple) else value
-                    snapshot(name, value, head_major)
+                    snapshot(name, value, head_major, select_rows)
                 return hook
             # Observation-only wrappers preserve every argument and return
             # the original tensors. They expose intermediates already
@@ -240,7 +260,7 @@ def main() -> None:
                 (torch.nn.functional, "softmax", original_softmax),
             ]
             for index, layer in enumerate(model.model.layers):
-                hooks.append(layer.register_forward_hook(save(f"text.block.{index}")))
+                hooks.append(layer.register_forward_hook(save(f"text.block.{index}", select_rows=False)))
                 def set_active(module, inputs, index=index):
                     active_layer[0] = index
                 hooks.append(layer.self_attn.register_forward_pre_hook(set_active))
@@ -267,11 +287,13 @@ def main() -> None:
                     hooks.append(layer.mlp.shared_experts.register_forward_hook(save(prefix + "mlp.shared")))
                     for part, position in [("router.logits", 0), ("router.weights", 1), ("router.ids", 2)]:
                         hooks.append(layer.mlp.gate.register_forward_hook(save(prefix + part, tuple_index=position)))
-            hooks.append(model.model.norm.register_forward_hook(save("text.final")))
+            hooks.append(model.model.norm.register_forward_hook(save("text.final", select_rows=False)))
         with torch.inference_mode():
             t0 = time.monotonic()
             if args.trace:
                 trace["text.embedding"] = model.model.embed_tokens(ids).detach().float().cpu().reshape(-1, config.hidden_size).numpy()
+                trace["text.rope.inv_freq"] = model.model.rotary_emb.inv_freq.detach().float().cpu().reshape(1, -1).numpy()
+                source_dtypes["text.rope.inv_freq"] = str(model.model.rotary_emb.inv_freq.dtype)
             try:
                 kept_logits = args.logits_to_keep if args.logits_to_keep is not None else (0 if args.trace else 1)
                 output = model(input_ids=ids, use_cache=True, logits_to_keep=kept_logits)
@@ -294,6 +316,7 @@ def main() -> None:
                     for key, value in trace.items()}, indent=2) + "\n")
                 (destination / "report.json").write_text(json.dumps({
                     "status": "captured", "input_ids": input_ids,
+                    "detail_query_rows": selected_rows,
                     "stages": [{"name": key, "file": key + ".f32", "rows": value.shape[0],
                                 "width": value.shape[1], "dtype": "F32",
                                 "source_dtype": source_dtypes[key]}

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <gufo/ext/gguf_reader.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -62,7 +63,10 @@ using TextObserver = std::function<void(
 
 class TextDecoder {
 public:
-  TextDecoder(TensorLookup tensors, TextConfig config = {});
+  // File-backed startup uses Gufo's bounded uploader. Empty regions preserve
+  // the synchronous in-memory path used by small independent fixtures.
+  TextDecoder(TensorLookup tensors, TextConfig config = {},
+              std::span<const gufo::core::GgufMappedRegion> regions = {});
   ~TextDecoder();
   TextDecoder(const TextDecoder&) = delete;
   TextDecoder& operator=(const TextDecoder&) = delete;

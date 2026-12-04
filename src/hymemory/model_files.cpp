@@ -171,6 +171,18 @@ TensorLookup ModelFiles::Lookup() const {
   return [this](std::string_view name) { return Find(name); };
 }
 
+std::vector<gufo::core::GgufMappedRegion> ModelFiles::WeightUploadRegions()
+    const {
+  std::vector<gufo::core::GgufMappedRegion> result;
+  result.reserve(shards_.size());
+  for (const auto& shard : shards_)
+    result.push_back({.data = shard.mapping.data(),
+                      .size = shard.mapping.size(),
+                      .file_descriptor = shard.mapping.PlatformHandle(),
+                      .source_path = shard.path});
+  return result;
+}
+
 const std::string& ModelFiles::Identity() const {
   std::call_once(identity_once_, [&] {
     std::vector<std::filesystem::path> paths;

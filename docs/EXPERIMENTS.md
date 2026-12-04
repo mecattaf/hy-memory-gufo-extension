@@ -1,4 +1,4 @@
-# Numerical experiments
+# Implementation experiments
 
 These records preserve failed intermediate results and their causes. Release
 status and the final supported scope belong in [QUALIFICATION.md](QUALIFICATION.md).
@@ -64,3 +64,55 @@ boundary, with `__expf`, shuffle-down block reduction and inverse-sum
 multiplication. The CUDA-only 1,024-thread/register branch does not describe
 the pinned ROCm build. Qualification of the replacement remains a separate
 gate; short-path parity does not establish longer-context parity.
+
+The first candidate for that ROCm branch also fails the unchanged 2,049-token
+reference: 205,668 first-layer output values differ, with maximum absolute
+error `0.0078125`; last-token logit relative L2 error is approximately
+`0.004526`. Rows 0 through 819 of the first-layer output match exactly, and
+the first differing row is 820. Candidate math source SHA-256 is
+`d190b950714d173d39f49cf8292ff1886ec3c2ed0dbf3eba61fe431bdfc50ed5`.
+This establishes a failed candidate, not the cause of the remaining error.
+Selected query, key, rotary, score and probability observations are the next
+localization gate.
+
+A separate CPU-only audit found one inverse-frequency difference between the
+original Torch vector expression and scalar `powf` construction: frequency
+index 48 has FP32 bits `917359450` in Torch and `917359449` with scalar libm.
+Using the same CPU trigonometric operations, that difference first changes a
+BF16 sine at position 573. This is a concrete setup discrepancy; its role in
+the observed GPU outputs must be established from the actual model buffer
+and captured rotary tensors before changing the implementation.
+
+## Full-model startup
+
+A frozen full-model runner stopped making input progress after about
+56.1 GB of file reads, with about 54 GB of file-backed RSS and high CPU use.
+Two bounded backtraces one minute apart showed the same HIP host-to-device
+copy waiting for an HSA completion signal inside
+`DmaBlitManager::hsaCopyStagedOrPinned`. The caller was the layer-weight
+loader. The kernel journal showed no corresponding OOM or GPU reset/fault.
+The owned process was stopped with SIGTERM, exit 143, and its failure record
+was retained.
+
+An initial suspicion of SHA-256 cost was incorrect: the runner constructs
+and uploads its decoder before computing the content identity, and its
+ordinary read counters had not reached that hashing pass. The content
+identity implementation was therefore left unchanged.
+
+The startup candidate now uses the existing Gufo 0.39 `WeightUpload`
+service, also used by Gufo's safetensors loaders. Its bounded file reads and
+host staging avoid synchronous copies directly from every mapped expert
+slice. Original payload ranges, packed gate/up ordering and lossless FP32
+router conversion are preserved. Queued uploads drain before local or
+member destination buffers unwind on failure; a failed drain is reported
+without replacing the original exception.
+
+The candidate source library and both native probes compile. CPU validation
+passes the original configuration, 40 incompatible-config mutations and eight loader
+checks, including agreement between mapped tensor bytes and the native
+uploader's retained file handle/range. GPU loading, numerical fidelity,
+failure-path execution and installed-module serving remain pending for this
+candidate. This is not yet evidence that the native pipeline resolves the
+observed completion-signal stall. The documented native
+`HSA_ENABLE_SDMA=0` control is a separate process diagnostic, not a silently
+applied default or a change to the reference arithmetic.

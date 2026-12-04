@@ -2,7 +2,9 @@
 // Every output directory is immutable: an existing directory is refused.
 #include <hip/hip_runtime.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -82,6 +84,21 @@ int main(int argc, char** argv) {
         throw std::invalid_argument("invalid probe token ID");
       tokens.push_back(static_cast<std::uint32_t>(value));
     }
+    std::vector<std::size_t> capture_query_rows;
+    if (const auto* selected_rows = request.find("capture_query_rows")) {
+      if (!selected_rows->is_array())
+        throw std::invalid_argument("capture_query_rows must be an array");
+      for (const auto& entry : selected_rows->items()) {
+        const auto row = entry.as_size(std::numeric_limits<std::size_t>::max());
+        if (row >= tokens.size() ||
+            entry.as_double() != static_cast<double>(row) ||
+            std::find(capture_query_rows.begin(), capture_query_rows.end(),
+                      row) != capture_query_rows.end())
+          throw std::invalid_argument("invalid or duplicate capture query row");
+        capture_query_rows.push_back(row);
+      }
+      report["capture_query_rows"] = *selected_rows;
+    }
     std::filesystem::create_directories(directory);
     created = true;
     report["input_ids"] = *ids;
@@ -94,7 +111,8 @@ int main(int argc, char** argv) {
     save();
     const auto load_begin = std::chrono::steady_clock::now();
     hymemory::ModelFiles files(argv[1]);
-    hymemory::TextDecoder decoder(files.Lookup(), config);
+    hymemory::TextDecoder decoder(files.Lookup(), config,
+                                  files.WeightUploadRegions());
     report["seconds_load"] = Seconds(load_begin);
     report["resident_bytes"] =
         static_cast<unsigned long long>(decoder.ResidentBytes());
@@ -122,10 +140,34 @@ int main(int argc, char** argv) {
                               std::size_t rows, std::size_t width,
                               hymemory::ObservationDtype dtype) {
       const std::string name(stage);
-      if (!capture_stages && name != "text.final" &&
-          (name.starts_with("text.block.") &&
-           name.find('.', 11) != std::string::npos))
+      const bool inner = name.starts_with("text.block.") &&
+                         name.find('.', 11) != std::string::npos;
+      if (!capture_stages && inner)
         return;
+      const bool attention = name.ends_with(".attention.scores") ||
+                             name.ends_with(".attention.probabilities");
+      const bool selected = inner && !capture_query_rows.empty();
+      if (selected && rows != capacity)
+        throw std::runtime_error(
+            "query-row selection requires token-major observations");
+      const auto element_bytes =
+          dtype == hymemory::ObservationDtype::kBf16 ? 2 : 4;
+      const auto saved_rows = selected ? capture_query_rows.size() : rows;
+      std::vector<std::byte> bytes(saved_rows * width * element_bytes);
+      if (selected) {
+        for (std::size_t i = 0; i < saved_rows; ++i)
+          n::Check(hipMemcpyAsync(
+                       bytes.data() + i * width * element_bytes,
+                       static_cast<const std::byte*>(data) +
+                           capture_query_rows[i] * width * element_bytes,
+                       width * element_bytes, hipMemcpyDeviceToHost, nullptr),
+                   "read selected native stage row");
+      } else {
+        n::Check(hipMemcpyAsync(bytes.data(), data, bytes.size(),
+                                hipMemcpyDeviceToHost, nullptr),
+                 "read native stage");
+      }
+      n::Check(hipStreamSynchronize(nullptr), "complete native stage read");
       auto item = j::Value::object();
       item["name"] = name;
       const auto suffix = dtype == hymemory::ObservationDtype::kBf16 ? ".bf16"
@@ -136,36 +178,38 @@ int main(int argc, char** argv) {
                       : dtype == hymemory::ObservationDtype::kFloat32 ? "F32"
                                                                       : "U32";
       item["file"] = name + suffix;
-      if (name.ends_with(".attention.scores") ||
-          name.ends_with(".attention.probabilities")) {
-        const auto key_rows = width / config.query_heads;
-        std::vector<std::uint16_t> token_major(rows * width),
-            head_major(rows * width);
-        n::Check(hipMemcpy(token_major.data(), data, token_major.size() * 2,
-                           hipMemcpyDeviceToHost),
-                 "read attention diagnostic");
-        for (std::size_t row = 0; row < rows; ++row)
+      if (selected) {
+        item["original_query_rows"] = static_cast<unsigned long long>(rows);
+        item["selected_query_rows"] = *request.find("capture_query_rows");
+      }
+      if (attention) {
+        if (dtype != hymemory::ObservationDtype::kBf16 ||
+            width % config.query_heads)
+          throw std::runtime_error("invalid attention observation geometry");
+        const auto keys = width / config.query_heads;
+        std::vector<std::byte> head_major(bytes.size());
+        for (std::size_t row = 0; row < saved_rows; ++row)
           for (std::size_t head = 0; head < config.query_heads; ++head)
-            for (std::size_t key = 0; key < key_rows; ++key)
-              head_major[(head * rows + row) * key_rows + key] =
-                  token_major[(row * config.query_heads + head) * key_rows +
-                              key];
-        std::ofstream file(directory / (name + ".bf16"), std::ios::binary);
-        file.write(reinterpret_cast<const char*>(head_major.data()),
-                   static_cast<std::streamsize>(head_major.size() * 2));
-        if (!file)
-          throw std::runtime_error("cannot write attention diagnostic");
+            std::memcpy(head_major.data() +
+                            (head * saved_rows + row) * keys * element_bytes,
+                        bytes.data() + (row * config.query_heads + head) *
+                                           keys * element_bytes,
+                        keys * element_bytes);
+        bytes.swap(head_major);
         item["rows"] =
-            static_cast<unsigned long long>(rows * config.query_heads);
-        item["width"] = static_cast<unsigned long long>(key_rows);
+            static_cast<unsigned long long>(saved_rows * config.query_heads);
+        item["width"] = static_cast<unsigned long long>(keys);
         item["layout"] =
             "head-major H,Q,K; lossless permutation from native Q,H,K";
       } else {
-        item["rows"] = static_cast<unsigned long long>(rows);
+        item["rows"] = static_cast<unsigned long long>(saved_rows);
         item["width"] = static_cast<unsigned long long>(width);
-        Dump(directory / (name + suffix), data, rows * width,
-             dtype == hymemory::ObservationDtype::kBf16 ? 2 : 4, nullptr);
       }
+      std::ofstream file(directory / (name + suffix), std::ios::binary);
+      file.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+      if (!file)
+        throw std::runtime_error("cannot write native diagnostic stage");
       stages.push_back(std::move(item));
     };
     const auto result =

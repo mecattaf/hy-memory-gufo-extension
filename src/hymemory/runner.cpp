@@ -68,7 +68,7 @@ public:
   Runner(const e::TextRunnerOptions& options, std::shared_ptr<ModelFiles> files)
       : files_(std::move(files)),
         tokenizer_(options.model_path),
-        text_(files_->Lookup(), TextConfig{}) {
+        text_(files_->Lookup(), TextConfig{}, files_->WeightUploadRegions()) {
     context_ = options.max_context ? options.max_context : 16384;
     if (tokenizer_.VocabularySize() > text_.config().vocabulary)
       throw std::invalid_argument(
