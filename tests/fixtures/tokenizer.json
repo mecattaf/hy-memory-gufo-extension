@@ -1,0 +1,806 @@
+{
+  "reference": {
+    "transformers": "5.23.0",
+    "tokenizers": "0.23.1",
+    "model": "tencent/Hy-Memory-30B-A3B",
+    "revision": "64a460a94d5498b7316fb02395c72d01c47a7347"
+  },
+  "inputs": {
+    "tokenizer.json": "ad96ef9f641b79bb63807bea87cecf1dd0534325b463dad44cccbb3d0c571db7",
+    "tokenizer_config.json": "eb5b3c220423c254911058959222600c621bd41d9c8383a02d00db6405d5420d",
+    "chat_template.jinja": "8759492d33deb19b2f58855f62d3e431276da89d698b2800d1e353fbb12d5320",
+    "config.json": "3d549a8cfc66128f761c8d6108bd2bcdbb8e57555f2d1b259544a5902511b04a"
+  },
+  "encode": [
+    {
+      "text": "",
+      "special": false,
+      "ids": [],
+      "decoded": "",
+      "decoded_skip_special": ""
+    },
+    {
+      "text": "",
+      "special": true,
+      "ids": [],
+      "decoded": "",
+      "decoded_skip_special": ""
+    },
+    {
+      "text": "Hello!",
+      "special": false,
+      "ids": [
+        16883,
+        0
+      ],
+      "decoded": "Hello!",
+      "decoded_skip_special": "Hello!"
+    },
+    {
+      "text": "Hello!",
+      "special": true,
+      "ids": [
+        16883,
+        0
+      ],
+      "decoded": "Hello!",
+      "decoded_skip_special": "Hello!"
+    },
+    {
+      "text": " Alice moved to Paris in 2021.",
+      "special": false,
+      "ids": [
+        28981,
+        10537,
+        287,
+        13847,
+        280,
+        206,
+        1717,
+        16,
+        13
+      ],
+      "decoded": " Alice moved to Paris in 2021.",
+      "decoded_skip_special": " Alice moved to Paris in 2021."
+    },
+    {
+      "text": " Alice moved to Paris in 2021.",
+      "special": true,
+      "ids": [
+        28981,
+        10537,
+        287,
+        13847,
+        280,
+        206,
+        1717,
+        16,
+        13
+      ],
+      "decoded": " Alice moved to Paris in 2021.",
+      "decoded_skip_special": " Alice moved to Paris in 2021."
+    },
+    {
+      "text": "数字123456789 中文、日本語。",
+      "special": false,
+      "ids": [
+        4091,
+        7827,
+        18695,
+        28115,
+        206,
+        11015,
+        332,
+        99706,
+        292
+      ],
+      "decoded": "数字123456789 中文、日本語。",
+      "decoded_skip_special": "数字123456789 中文、日本語。"
+    },
+    {
+      "text": "数字123456789 中文、日本語。",
+      "special": true,
+      "ids": [
+        4091,
+        7827,
+        18695,
+        28115,
+        206,
+        11015,
+        332,
+        99706,
+        292
+      ],
+      "decoded": "数字123456789 中文、日本語。",
+      "decoded_skip_special": "数字123456789 中文、日本語。"
+    },
+    {
+      "text": "العربية עברית हिन्दी",
+      "special": false,
+      "ids": [
+        2052,
+        5010,
+        73281,
+        26783,
+        54365,
+        28714,
+        39321,
+        72717,
+        11448,
+        99,
+        22139
+      ],
+      "decoded": "العربية עברית हिन्दी",
+      "decoded_skip_special": "العربية עברית हिन्दी"
+    },
+    {
+      "text": "العربية עברית हिन्दी",
+      "special": true,
+      "ids": [
+        2052,
+        5010,
+        73281,
+        26783,
+        54365,
+        28714,
+        39321,
+        72717,
+        11448,
+        99,
+        22139
+      ],
+      "decoded": "العربية עברית हिन्दी",
+      "decoded_skip_special": "العربية עברית हिन्दी"
+    },
+    {
+      "text": "é é 🦉👩🏽‍💻",
+      "special": false,
+      "ids": [
+        1318,
+        305,
+        29699,
+        28959,
+        99,
+        217,
+        48883,
+        102,
+        14341,
+        223,
+        121,
+        14548,
+        96944,
+        119
+      ],
+      "decoded": "é é 🦉👩🏽‍💻",
+      "decoded_skip_special": "é é 🦉👩🏽‍💻"
+    },
+    {
+      "text": "é é 🦉👩🏽‍💻",
+      "special": true,
+      "ids": [
+        1318,
+        305,
+        29699,
+        28959,
+        99,
+        217,
+        48883,
+        102,
+        14341,
+        223,
+        121,
+        14548,
+        96944,
+        119
+      ],
+      "decoded": "é é 🦉👩🏽‍💻",
+      "decoded_skip_special": "é é 🦉👩🏽‍💻"
+    },
+    {
+      "text": "\t  a\r\nb\n\n",
+      "special": false,
+      "ids": [
+        33683,
+        244,
+        185,
+        65,
+        286
+      ],
+      "decoded": "\t  a\nb\n\n",
+      "decoded_skip_special": "\t  a\nb\n\n"
+    },
+    {
+      "text": "\t  a\r\nb\n\n",
+      "special": true,
+      "ids": [
+        33683,
+        244,
+        185,
+        65,
+        286
+      ],
+      "decoded": "\t  a\nb\n\n",
+      "decoded_skip_special": "\t  a\nb\n\n"
+    },
+    {
+      "text": "\u0000\u0001",
+      "special": false,
+      "ids": [
+        175,
+        176,
+        207
+      ],
+      "decoded": "\u0000\u0001",
+      "decoded_skip_special": "\u0000\u0001"
+    },
+    {
+      "text": "\u0000\u0001",
+      "special": true,
+      "ids": [
+        175,
+        176,
+        207
+      ],
+      "decoded": "\u0000\u0001",
+      "decoded_skip_special": "\u0000\u0001"
+    },
+    {
+      "text": "<eos:6124c78e><think></think>",
+      "special": false,
+      "ids": [
+        120025,
+        120029,
+        120030
+      ],
+      "decoded": "<eos:6124c78e><think></think>",
+      "decoded_skip_special": "<think></think>"
+    },
+    {
+      "text": "<eos:6124c78e><think></think>",
+      "special": true,
+      "ids": [
+        120025,
+        120029,
+        120030
+      ],
+      "decoded": "<eos:6124c78e><think></think>",
+      "decoded_skip_special": "<think></think>"
+    },
+    {
+      "text": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Hello<｜hy_Assistant｜>",
+      "special": false,
+      "ids": [
+        120000,
+        120006,
+        16883,
+        120007
+      ],
+      "decoded": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Hello<｜hy_Assistant｜>",
+      "decoded_skip_special": "Hello"
+    },
+    {
+      "text": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Hello<｜hy_Assistant｜>",
+      "special": true,
+      "ids": [
+        120000,
+        120006,
+        16883,
+        120007
+      ],
+      "decoded": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Hello<｜hy_Assistant｜>",
+      "decoded_skip_special": "Hello"
+    },
+    {
+      "text": "{\"memories\": [\"prefers concise answers\", \"vegetarian\"]}",
+      "special": false,
+      "ids": [
+        19698,
+        17607,
+        3251,
+        3002,
+        10765,
+        50828,
+        456,
+        36461,
+        9376,
+        1221,
+        478,
+        93261,
+        8223,
+        7029,
+        92
+      ],
+      "decoded": "{\"memories\": [\"prefers concise answers\", \"vegetarian\"]}",
+      "decoded_skip_special": "{\"memories\": [\"prefers concise answers\", \"vegetarian\"]}"
+    },
+    {
+      "text": "{\"memories\": [\"prefers concise answers\", \"vegetarian\"]}",
+      "special": true,
+      "ids": [
+        19698,
+        17607,
+        3251,
+        3002,
+        10765,
+        50828,
+        456,
+        36461,
+        9376,
+        1221,
+        478,
+        93261,
+        8223,
+        7029,
+        92
+      ],
+      "decoded": "{\"memories\": [\"prefers concise answers\", \"vegetarian\"]}",
+      "decoded_skip_special": "{\"memories\": [\"prefers concise answers\", \"vegetarian\"]}"
+    }
+  ],
+  "chat": [
+    {
+      "name": "effort-None",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": true
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029,
+        120030
+      ]
+    },
+    {
+      "name": "effort-no_think",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": true,
+        "reasoning_effort": "no_think"
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029,
+        120030
+      ]
+    },
+    {
+      "name": "effort-low",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": true,
+        "reasoning_effort": "low"
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:low<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        908,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029
+      ]
+    },
+    {
+      "name": "effort-high",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": true,
+        "reasoning_effort": "high"
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:high<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        18194,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029
+      ]
+    },
+    {
+      "name": "effort-invalid",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": true,
+        "reasoning_effort": "invalid"
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029,
+        120030
+      ]
+    },
+    {
+      "name": "system-concat",
+      "context": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Extract explicit facts."
+          },
+          {
+            "role": "system",
+            "content": "Do not infer."
+          },
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": true
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜>Extract explicit facts.Do not infer.<｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        61547,
+        11405,
+        12375,
+        80714,
+        575,
+        37897,
+        13,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029,
+        120030
+      ]
+    },
+    {
+      "name": "multiturn",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          },
+          {
+            "role": "assistant",
+            "content": "{\"memories\":[\"Alice lives in Paris.\"]}",
+            "reasoning_content": "Private historical reasoning."
+          },
+          {
+            "role": "user",
+            "content": "Alice now lives in Lyon."
+          }
+        ],
+        "add_generation_prompt": true
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think></think>{\"memories\":[\"Alice lives in Paris.\"]}<eos:6124c78e><｜hy_User｜>Alice now lives in Lyon.<｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029,
+        120030,
+        19698,
+        17607,
+        3251,
+        3002,
+        5831,
+        52307,
+        7610,
+        280,
+        13847,
+        2315,
+        33774,
+        120025,
+        120006,
+        52307,
+        2368,
+        7610,
+        280,
+        78815,
+        13,
+        120007,
+        120029,
+        120030
+      ]
+    },
+    {
+      "name": "assistant-last",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          },
+          {
+            "role": "assistant",
+            "content": "Partial answer"
+          }
+        ],
+        "add_generation_prompt": true
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.<｜hy_Assistant｜><think></think>Partial answer",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13,
+        120007,
+        120029,
+        120030,
+        67584,
+        2308
+      ]
+    },
+    {
+      "name": "no-generation",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Extract facts: Alice lives in Paris."
+          }
+        ],
+        "add_generation_prompt": false
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Extract facts: Alice lives in Paris.",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        61547,
+        12375,
+        25,
+        28981,
+        7610,
+        280,
+        13847,
+        13
+      ]
+    },
+    {
+      "name": "text-parts",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Alice "
+              },
+              "moved ",
+              {
+                "type": "text",
+                "text": "to Paris."
+              }
+            ]
+          }
+        ],
+        "add_generation_prompt": true
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜>Alice moved to Paris.<｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        52307,
+        10537,
+        287,
+        13847,
+        13,
+        120007,
+        120029,
+        120030
+      ]
+    },
+    {
+      "name": "null-content",
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": null
+          }
+        ],
+        "add_generation_prompt": true
+      },
+      "rendered": "<｜hy_begin▁of▁sentence｜><｜reasoning_mode｜>reasoning_effort:no_think<｜hy_User｜><｜hy_Assistant｜><think></think>",
+      "ids": [
+        120000,
+        120044,
+        70830,
+        277,
+        9002,
+        647,
+        497,
+        25,
+        5130,
+        25152,
+        1326,
+        120006,
+        120007,
+        120029,
+        120030
+      ]
+    }
+  ]
+}

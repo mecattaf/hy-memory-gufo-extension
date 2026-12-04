@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "name": "hymemory",
+  "version": "0.1.0",
+  "api_version": ">= 0.3.65",
+  "entry": "hymemory_register",
+  "registration_target": "gufo_hymemory",
+  "depends": [],
+  "platforms": [
+    "linux"
+  ],
+  "providers": [
+    {
+      "id": "hy-memory-30b-a3b",
+      "capability": "text_generation",
+      "keys": [
+        "safetensors:hy_v3",
+        "safetensors:HYV3ForCausalLM"
+      ],
+      "model_ids": [
+        "hy-memory-30b-a3b"
+      ],
+      "target": "gufo_hymemory_hip",
+      "entry": "hymemory_provider_register",
+      "serving": {
+        "hip": true
+      }
+    }
+  ],
+  "models": [
+    {
+      "id": "hy-memory-30b-a3b",
+      "provider": "hy-memory-30b-a3b",
+      "license": "apache-2.0",
+      "description": "Tencent Hy-Memory 30B-A3B, original BF16 text memory writer with FP32 routing",
+      "components": [
+        {
+          "role": "weights",
+          "option": "--model",
+          "install": "required",
+          "entry": ".",
+          "source": {
+            "hf": "tencent/Hy-Memory-30B-A3B",
+            "revision": "64a460a94d5498b7316fb02395c72d01c47a7347"
+          },
+          "include": [
+            "config.json",
+            "model-*.safetensors",
+            "model.safetensors.index.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "chat_template.jinja",
+            "LICENSE"
+          ]
+        }
+      ]
+    }
+  ],
+  "options": [],
+  "targets": {
+    "gufo_hymemory": {
+      "requires": []
+    },
+    "gufo_hymemory_hip": {
+      "requires": [
+        "hip",
+        "linux"
+      ]
+    },
+    "hymemory_model_contract_test": {
+      "requires": [
+        "linux",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "hymemory_tokenizer_test": {
+      "requires": [
+        "linux",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "hymemory_session_test": {
+      "requires": [
+        "hip",
+        "linux",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "hymemory_runner_probe": {
+      "requires": [
+        "hip",
+        "linux",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "hymemory_native_ops_test": {
+      "requires": [
+        "hip",
+        "linux",
+        "testing"
+      ],
+      "role": "test"
+    },
+    "hymemory_eval_probe": {
+      "requires": [
+        "hip",
+        "linux",
+        "testing"
+      ],
+      "role": "test"
+    }
+  },
+  "tests": [
+    {
+      "target": "hymemory_model_contract_test",
+      "ctest": "hymemory\\.model_contract"
+    },
+    {
+      "target": "hymemory_tokenizer_test",
+      "ctest": "hymemory\\.tokenizer"
+    },
+    {
+      "target": "hymemory_session_test",
+      "ctest": "hymemory\\.session"
+    },
+    {
+      "target": "hymemory_native_ops_test",
+      "ctest": "hymemory\\.native_ops"
+    }
+  ],
+  "test_labels": [
+    "hymemory"
+  ],
+  "licenses": [
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "third_party/pytorch-LICENSE"
+  ],
+  "production_paths": {
+    "include": [
+      "src/",
+      "extension.*",
+      "models.lock.json"
+    ],
+    "exclude": [
+      "tests/",
+      "tools/",
+      "docs/"
+    ]
+  },
+  "docs": {
+    "title": "Hy-Memory 30B-A3B",
+    "inputs": "Original BF16 safetensors; text memory extraction and reconciliation",
+    "guide": "docs/MODEL-CONTRACTS.md"
+  }
+}

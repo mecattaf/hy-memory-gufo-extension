@@ -1,0 +1,44 @@
+[
+  {
+    "name": "quickstart",
+    "messages": [
+      {"role": "system", "content": "Extract explicit user facts and preferences from the conversation. Write each memory as a concise, self-contained statement. Do not infer or invent information. Return only a JSON object with a \"memories\" list of strings."},
+      {"role": "user", "content": "My name is Alex. I live in Seattle and work as a software engineer. I mainly use Python and prefer concise answers with code examples. I'm vegetarian, so please keep that in mind when suggesting meals."}
+    ],
+    "max_new_tokens": 256
+  },
+  {
+    "name": "temporal-update",
+    "messages": [
+      {"role": "system", "content": "Update the stored memory using explicit new evidence. Return only JSON with a memories list of strings. Keep current facts, remove superseded facts, and do not infer missing information."},
+      {"role": "user", "content": "Stored memory: Alice lives in Paris and works at the Louvre. New evidence from Alice: I moved to Lyon last month. I still work at the Louvre remotely."}
+    ],
+    "max_new_tokens": 128
+  },
+  {
+    "name": "no-inference",
+    "messages": [
+      {"role": "system", "content": "Extract only explicit durable facts about the user. Do not record quoted fiction, uncertain guesses, or another person's preferences. Return only a JSON object with a memories list of strings."},
+      {"role": "user", "content": "I prefer email over phone calls. My brother loves sushi. The novel I'm reading says its narrator lives in Tokyo. Maybe I will move next year, but I haven't decided."}
+    ],
+    "max_new_tokens": 128
+  },
+  {
+    "name": "multilingual",
+    "messages": [
+      {"role": "system", "content": "提取用户明确陈述的长期事实和偏好。不要推断。只输出JSON对象，包含memories字符串列表。"},
+      {"role": "user", "content": "我叫林晓，住在成都。我对花生过敏，喜欢简短的中文回答。"}
+    ],
+    "max_new_tokens": 128
+  },
+  {
+    "name": "multiturn",
+    "messages": [
+      {"role": "system", "content": "Maintain explicit user facts as JSON with a memories list. Resolve later corrections and do not invent facts."},
+      {"role": "user", "content": "I have a dog named Miso and I prefer tea."},
+      {"role": "assistant", "content": "{\"memories\":[\"The user has a dog named Miso.\",\"The user prefers tea.\"]}"},
+      {"role": "user", "content": "Correction: Miso is my cat. I still prefer tea."}
+    ],
+    "max_new_tokens": 128
+  }
+]
