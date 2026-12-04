@@ -120,6 +120,13 @@
         "testing"
       ],
       "role": "test"
+    },
+    "hymemory_launch_geometry_test": {
+      "requires": [
+        "linux",
+        "testing"
+      ],
+      "role": "test"
     }
   },
   "tests": [
@@ -138,6 +145,10 @@
     {
       "target": "hymemory_native_ops_test",
       "ctest": "hymemory\\.native_ops"
+    },
+    {
+      "target": "hymemory_launch_geometry_test",
+      "ctest": "hymemory\\.launch_geometry"
     }
   ],
   "test_labels": [

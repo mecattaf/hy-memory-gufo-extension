@@ -76,6 +76,16 @@ if(TARGET hymemory_native_ops_test)
 endif()
 
 gufo_extension_target(
+  NAME hymemory_launch_geometry_test
+  SOURCES tests/launch_geometry_test.cpp
+)
+if(TARGET hymemory_launch_geometry_test)
+  target_include_directories(hymemory_launch_geometry_test PRIVATE "${GUFO_EXTENSION_BUILD_ROOT}/src")
+  add_test(NAME hymemory.launch_geometry COMMAND hymemory_launch_geometry_test)
+  set_tests_properties(hymemory.launch_geometry PROPERTIES LABELS "hymemory;cpu;geometry")
+endif()
+
+gufo_extension_target(
   NAME hymemory_eval_probe
   SOURCES tools/eval_probe.cpp
   LINK_LIBRARIES gufo_hymemory_hip gufo_ext_runtime gufo_ext_core gufo_ext_hip hip::host

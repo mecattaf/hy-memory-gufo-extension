@@ -6,11 +6,11 @@
   "rope_theta": 11158840.0,
   "expression": "1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))",
   "model_source": "https://github.com/huggingface/transformers/blob/v5.23.0/src/transformers/models/hy_v3/modeling_hy_v3.py",
-  "model_source_sha256": "acd5e211021531ffa5d58aa51810b417e9ee841023ddee18d3163bd04b14df41",
+  "model_source_sha256": "be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8",
   "torch_version": "2.13.0+rocm10.1.0",
   "torch_git_version": "a8ec1f47c5b233927bf23f5cd8f68db3475af226",
   "cpu_capability": "AVX512",
-  "generator_sha256": "65c9c08b0d4aa284ad76dbbdab3c211dbc7df4144446e85974f7e1441e5e3447",
+  "generator_sha256": "62106fb548417259c7eef6fd5cb636a2060e547701cc438ebd4eaadc13623af1",
   "little_endian_f32_sha256": "fb848783e4523a7300eb0834a82ed2ca056077d5a032d4e359e2bf47f70f9b61",
   "f32_bits_hex": [
     "3f800000",

@@ -123,6 +123,33 @@ and eval binary SHA-256
 `606fcb9bffcf1576aa66526b3197d8532fd10603566e5115a8cf5035428deeb1`.
 These are two-layer gates, not a 16,384-token or full-model generation claim.
 
+The precision-cleaned 4,097-token control also matches all five full states
+and last-token logits. Its first 16,384-token run completed without an
+allocation or synchronization error, but failed numerically: 33,439,332
+first-layer values differ, starting at row 0, with relative L2 `0.469460`;
+last-token logit relative L2 is `0.688480`. Embeddings match exactly. Failed
+native math source SHA-256 is
+`d74be20b8fed1e2e4ed7a5c1e95b3f75c12b70a4e47229622de62079313861fd`;
+its module, raw tensors and unchanged teacher are retained.
+
+The custom kernels used 64-bit element indexing, but the scale/mask launch
+still requested `2^33` work-items on one axis. The exact installed CLR 10.1
+source rejects any per-axis global size above `UINT32_MAX` before dispatch,
+returning `hipErrorInvalidConfiguration`. Checking launch status only at the
+end of the whole forward failed to expose this earlier rejected pass.
+
+The candidate splits that pointwise launch across a grid of 65,536 by 512
+blocks, with 256 threads on X. Each global axis fits the runtime limit, and
+the device flattens block coordinates with 64-bit arithmetic. A CPU-only
+test verifies the largest legal 1D grid, the exact `2^32` boundary, the
+`2^33` case and endpoint/index coverage without allocating GPU buffers.
+Other 1D wrappers reject oversized axes. Every custom kernel launch now
+checks its immediate HIP status; execution remains asynchronous.
+
+This establishes the runtime bound and index-coverage fix. Equality against
+the frozen 16,384-token teacher remains the separate GPU acceptance gate;
+no tolerance or oracle arithmetic was changed.
+
 ## Cached decoding
 
 The full five-case PV-only replay produces exactly the teacher's decoded

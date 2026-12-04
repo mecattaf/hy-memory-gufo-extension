@@ -296,11 +296,15 @@ def main() -> None:
                 return result
             def observe_attention(module, *values, **kwargs):
                 index = module.layer_idx
-                if decode_prefix_ids is not None and index in args.trace_detail:
-                    snapshot(f"text.block.{index}.key.cached", values[1], True,
-                             select_rows=False)
-                    snapshot(f"text.block.{index}.value.cached", values[2], True,
-                             select_rows=False)
+                if index in args.trace_detail:
+                    # Explicit full-stage requests can also observe the
+                    # prefill cache presented to eager attention. The
+                    # original tensors and call remain unchanged.
+                    for kind, position in [("key", 1), ("value", 2)]:
+                        stage = f"text.block.{index}.{kind}.cached"
+                        if decode_prefix_ids is not None or stage in full_stages:
+                            snapshot(stage, values[position], True,
+                                     select_rows=False)
                 result = original_attention(module, *values, **kwargs)
                 if index in args.trace_detail:
                     snapshot(f"text.block.{index}.attention.probabilities", result[1])

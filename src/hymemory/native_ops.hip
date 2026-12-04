@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "launch_geometry.hpp"
 #include "native_ops.hpp"
 #include "released_rope.hpp"
 
@@ -334,7 +335,8 @@ __global__ void EagerScaleMaskKernel(Bf16* scores, std::size_t count,
                                      std::size_t keys, std::size_t heads,
                                      float scale, bool causal,
                                      std::size_t start) {
-  const auto i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const auto block = std::size_t(blockIdx.y) * gridDim.x + blockIdx.x;
+  const auto i = block * blockDim.x + threadIdx.x;
   if (i < count) {
     const auto query_row = i / keys / heads;
     const auto key_row = i % keys;
@@ -557,9 +559,11 @@ __global__ void AccumulateKernel(const Bf16* values, const std::uint32_t* rows,
 }
 
 unsigned Blocks(std::size_t count) {
-  if (count > std::size_t(std::numeric_limits<unsigned>::max()) * kThreads)
-    throw std::overflow_error("HIP operation exceeds launch grid");
-  return static_cast<unsigned>((count + kThreads - 1) / kThreads);
+  const auto grid = PointwiseLaunchGrid(count, kThreads);
+  if (grid.y != 1)
+    throw std::overflow_error(
+        "HIP operation exceeds a one-dimensional global axis");
+  return grid.x;
 }
 int Int(std::size_t size) {
   if (size > std::size_t(std::numeric_limits<int>::max()))
@@ -617,36 +621,46 @@ void DeviceBuffer::Upload(std::span<const std::byte> bytes) {
 }
 void FloatToBf16(const float* input, void* output, std::size_t count,
                  hipStream_t stream) {
-  if (count)
+  if (count) {
     ConvertKernel<<<Blocks(count), kThreads, 0, stream>>>(
         input, static_cast<Bf16*>(output), count);
+    Check(hipGetLastError(), "launch Hy-Memory F32 to BF16 conversion");
+  }
 }
 void Bf16ToFloat(const void* input, float* output, std::size_t count,
                  hipStream_t stream) {
-  if (count)
+  if (count) {
     ConvertKernel<<<Blocks(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(input), output, count);
+    Check(hipGetLastError(), "launch Hy-Memory BF16 to F32 conversion");
+  }
 }
 void Scale(const void* input, void* output, std::size_t count, float scale,
            hipStream_t stream) {
-  if (count)
+  if (count) {
     ScaleKernel<<<Blocks(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(input), static_cast<Bf16*>(output), count,
         scale);
+    Check(hipGetLastError(), "launch Hy-Memory scaling");
+  }
 }
 void Add(const void* left, const void* right, void* output, std::size_t count,
          float scale, hipStream_t stream) {
-  if (count)
+  if (count) {
     AddKernel<<<Blocks(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(left), static_cast<const Bf16*>(right),
         static_cast<Bf16*>(output), count, scale);
+    Check(hipGetLastError(), "launch Hy-Memory residual addition");
+  }
 }
 void Bias(void* values, const void* bias, std::size_t rows, std::size_t width,
           hipStream_t stream) {
-  if (rows && width)
+  if (rows && width) {
     BiasKernel<<<Blocks(rows * width), kThreads, 0, stream>>>(
         static_cast<Bf16*>(values), static_cast<const Bf16*>(bias),
         rows * width, width);
+    Check(hipGetLastError(), "launch Hy-Memory bias");
+  }
 }
 void LayerNorm(const void* input, const void* weight, const void* bias,
                void* output, std::size_t rows, std::size_t width, float epsilon,
@@ -663,6 +677,7 @@ void LayerNorm(const void* input, const void* weight, const void* bias,
         static_cast<const Bf16*>(input), static_cast<const Bf16*>(weight),
         static_cast<const Bf16*>(bias), static_cast<Bf16*>(output), width,
         epsilon, false);
+  Check(hipGetLastError(), "launch Hy-Memory layer normalization");
 }
 void RmsNorm(const void* input, const void* weight, void* output,
              std::size_t rows, std::size_t width, float epsilon,
@@ -683,35 +698,45 @@ void RmsNorm(const void* input, const void* weight, void* output,
     NormKernel<<<Int(rows), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(input), static_cast<const Bf16*>(weight),
         nullptr, static_cast<Bf16*>(output), width, epsilon, true);
+  if (rows)
+    Check(hipGetLastError(), "launch Hy-Memory RMS normalization");
 }
 void Gelu(const void* input, void* output, std::size_t count,
           bool approximation, hipStream_t stream) {
-  if (count)
+  if (count) {
     GeluKernel<<<Blocks(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(input), static_cast<Bf16*>(output), count,
         approximation);
+    Check(hipGetLastError(), "launch Hy-Memory GELU");
+  }
 }
 void SwiGlu(const void* gate, const void* up, void* output, std::size_t count,
             hipStream_t stream) {
-  if (count)
+  if (count) {
     SwiGluKernel<<<Blocks(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(gate), static_cast<const Bf16*>(up),
         static_cast<Bf16*>(output), count);
+    Check(hipGetLastError(), "launch Hy-Memory SwiGLU");
+  }
 }
 void Embedding(const void* table, const std::uint32_t* tokens, void* output,
                std::size_t rows, std::size_t width, float scale,
                hipStream_t stream) {
-  if (rows)
+  if (rows) {
     EmbeddingKernel<<<Int(rows), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(table), tokens, static_cast<Bf16*>(output),
         width, scale);
+    Check(hipGetLastError(), "launch Hy-Memory embedding");
+  }
 }
 void PackedSwiGlu(const void* packed, void* output, std::size_t rows,
                   std::size_t width, hipStream_t stream) {
-  if (rows && width)
+  if (rows && width) {
     PackedSwiGluKernel<<<Blocks(rows * width), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(packed), static_cast<Bf16*>(output),
         rows * width, width);
+    Check(hipGetLastError(), "launch Hy-Memory packed SwiGLU");
+  }
 }
 DeviceBuffer RopeFrequencies(std::size_t dimension, float theta) {
   if (!dimension || dimension % 2 || !std::isfinite(theta) || theta <= 0.F)
@@ -740,11 +765,13 @@ void Rope(void* query, void* key, std::size_t rows, std::size_t query_heads,
           const float* frequencies, hipStream_t stream) {
   if (dimension > 512 || dimension % 2)
     throw std::invalid_argument("HyMemory RoPE requires even head width <=512");
-  if (rows)
+  if (rows) {
     RopeKernel<<<dim3(Int(rows), Int(query_heads + key_heads)), kThreads, 0,
                  stream>>>(static_cast<Bf16*>(query), static_cast<Bf16*>(key),
                            query_heads, key_heads, dimension, start,
                            frequencies);
+    Check(hipGetLastError(), "launch Hy-Memory rotary embedding");
+  }
 }
 void WriteKv(const void* keys, const void* values, void* cache_keys,
              void* cache_values, std::size_t rows, std::size_t width,
@@ -758,9 +785,11 @@ void WriteKv(const void* keys, const void* values, void* cache_keys,
 }
 void Argmax(const float* logits, std::uint32_t* tokens, std::size_t rows,
             std::size_t vocabulary, hipStream_t stream) {
-  if (rows)
+  if (rows) {
     ArgmaxKernel<<<Int(rows), kThreads, 0, stream>>>(logits, tokens,
                                                      vocabulary);
+    Check(hipGetLastError(), "launch Hy-Memory argmax");
+  }
 }
 
 void Route(const float* logits, const float* bias, std::uint32_t* experts,
@@ -768,23 +797,29 @@ void Route(const float* logits, const float* bias, std::uint32_t* experts,
            std::size_t top_k, float scaling, hipStream_t stream) {
   if (count > 256 || !top_k || top_k > 32 || top_k > count)
     throw std::invalid_argument("invalid Hy-Memory routing geometry");
-  if (rows)
+  if (rows) {
     RouteKernel<<<Int(rows), kThreads, 0, stream>>>(
         logits, bias, experts, weights, count, top_k, scaling);
+    Check(hipGetLastError(), "launch Hy-Memory expert routing");
+  }
 }
 void Gather(const void* input, const std::uint32_t* rows, void* output,
             std::size_t count, std::size_t width, hipStream_t stream) {
-  if (count)
+  if (count) {
     GatherKernel<<<Int(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(input), rows, static_cast<Bf16*>(output),
         width);
+    Check(hipGetLastError(), "launch Hy-Memory expert gather");
+  }
 }
 void Accumulate(const void* values, const std::uint32_t* rows,
                 const float* weights, float* accumulator, std::size_t count,
                 std::size_t width, hipStream_t stream) {
-  if (count)
+  if (count) {
     AccumulateKernel<<<Int(count), kThreads, 0, stream>>>(
         static_cast<const Bf16*>(values), rows, weights, accumulator, width);
+    Check(hipGetLastError(), "launch Hy-Memory BF16 expert accumulation");
+  }
 }
 
 struct Blas::Impl {
@@ -1020,8 +1055,10 @@ void Blas::Attention(
             impl_->workspace.data(), impl_->workspace.size(), stream),
         "Hy-Memory eager QK bmm");
   }
-  EagerScaleMaskKernel<<<Blocks(queries * heads * keys), kThreads, 0, stream>>>(
+  const auto mask_grid = PointwiseLaunchGrid(queries * heads * keys, kThreads);
+  EagerScaleMaskKernel<<<dim3(mask_grid.x, mask_grid.y), kThreads, 0, stream>>>(
       scores, queries * heads * keys, keys, heads, scale, causal, start);
+  Check(hipGetLastError(), "launch Hy-Memory attention scale/mask");
   if (observer)
     observer("attention.scores", scores, queries, heads * keys);
   if (keys <= 2048) {
@@ -1055,6 +1092,7 @@ void Blas::Attention(
     EagerLargeSoftmaxKernel<<<Int(queries * heads), 512, 0, stream>>>(
         scores, keys, queries, heads);
   }
+  Check(hipGetLastError(), "launch Hy-Memory attention softmax");
   if (observer)
     observer("attention.probabilities", scores, queries, heads * keys);
   auto& pv = impl_->ResolveAttention(false, queries, keys, heads, key_heads,

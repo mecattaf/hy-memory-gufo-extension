@@ -34,7 +34,7 @@ def main():
         "rope_theta": theta,
         "expression": "1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))",
         "model_source": "https://github.com/huggingface/transformers/blob/v5.23.0/src/transformers/models/hy_v3/modeling_hy_v3.py",
-        "model_source_sha256": "acd5e211021531ffa5d58aa51810b417e9ee841023ddee18d3163bd04b14df41",
+        "model_source_sha256": "be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8",
         "torch_version": torch.__version__,
         "torch_git_version": torch.version.git_version,
         "cpu_capability": torch.backends.cpu.get_cpu_capability(),
