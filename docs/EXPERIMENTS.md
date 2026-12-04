@@ -83,6 +83,37 @@ BF16 sine at position 573. This is a concrete setup discrepancy; its role in
 the observed GPU outputs must be established from the actual model buffer
 and captured rotary tensors before changing the implementation.
 
+Selected traces then localized the first remaining difference to PV. Every
+selected first-layer score and BF16 probability matched, and a follow-up
+capture proved the complete 2,049-by-512 value projection matched too. A
+fixed-input probe preserved the original GEMM dimensions while comparing
+the vendor paths: both token-major and head-major hipBLAS produced the same
+12 differing outputs among 28,672 selected values; both hipBLASLt layouts
+matched every value. The pinned Torch source first tries hipBLASLt for this
+BF16 BMM, with an 80 MiB workspace preference and default ROCm alignment
+attributes. Switching native PV to a cached Lt plan with the existing
+token-major storage needs no additional GPU scratch.
+
+That PV candidate matches all five full 2,049-token states, including both
+layer outputs and every last-token logit. The selected trace retains one
+different rotary scalar in the second layer, at position 573, head 5,
+dimension 48; its normalized query inputs match exactly. The unchanged
+100-token control still matches all 40 stages and 12,083,200 logits.
+
+The actual teacher inverse-frequency buffer matches the independent CPU
+capture byte for byte: SHA-256
+`fb848783e4523a7300eb0834a82ed2ca056077d5a032d4e359e2bf47f70f9b61`.
+The next candidate retains those 64 derived FP32 bit patterns as readable
+released-profile constants, with a CPU-only generator and JSON provenance.
+Generic in-memory test profiles retain their explicit CPU formula.
+
+Independent source review also found that aligned widths such as 2,052
+use a distinct ROCm Gmem traversal: the final four values stay together in
+one thread's vector instead of becoming four scalar-tail contributions.
+The candidate now follows that dispatch too. Its rotary and aligned-width
+GPU checks remain separate pending gates; neither follows from the existing
+2,049-token result.
+
 ## Full-model startup
 
 A frozen full-model runner stopped making input progress after about

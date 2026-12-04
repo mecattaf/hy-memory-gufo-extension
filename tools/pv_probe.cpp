@@ -1,0 +1,314 @@
+// Fixed-input PV diagnostic. Reads untouched teacher BF16 values serialized
+// as F32; unobserved query rows are zero, while original GEMM dimensions stay
+// unchanged. This separates vendor backend/layout from model arithmetic.
+#include <hipblas/hipblas.h>
+#include <hipblaslt/hipblaslt.h>
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <gufo/ext/experimental/hip_utils.hpp>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "hymemory/model_files.hpp"
+#include "hymemory/native_ops.hpp"
+
+namespace {
+namespace j = gufo::json;
+namespace n = hymemory::native;
+using Word = std::uint16_t;
+constexpr std::size_t kHeads = 32, kKvHeads = 4, kDimension = 128;
+void Check(hipblasStatus_t status, const char* operation) {
+  if (status != HIPBLAS_STATUS_SUCCESS)
+    throw std::runtime_error(std::string(operation) + ": status " +
+                             std::to_string(int(status)));
+}
+std::vector<Word> ReadTeacher(const std::filesystem::path& path,
+                              std::size_t count) {
+  if (std::filesystem::file_size(path) != count * sizeof(float))
+    throw std::runtime_error("unexpected teacher file size: " + path.string());
+  std::vector<float> raw(count);
+  std::ifstream input(path, std::ios::binary);
+  input.read(reinterpret_cast<char*>(raw.data()), raw.size() * sizeof(float));
+  if (!input)
+    throw std::runtime_error("cannot read teacher file");
+  std::vector<Word> words(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto bits = std::bit_cast<std::uint32_t>(raw[i]);
+    if ((bits & 0xffffU) || !std::isfinite(raw[i]))
+      throw std::runtime_error("teacher value is not an exact finite BF16");
+    words[i] = static_cast<Word>(bits >> 16);
+  }
+  return words;
+}
+struct Handles {
+  hipblasHandle_t blas = nullptr;
+  hipblasLtHandle_t lt = nullptr;
+  ~Handles() {
+    if (lt)
+      gufo::hip::LogCleanupError(hipblasLtDestroy(lt));
+    if (blas)
+      gufo::hip::LogCleanupError(hipblasDestroy(blas));
+  }
+};
+struct LtPlan {
+  hipblasLtMatmulDesc_t operation = nullptr;
+  hipblasLtMatrixLayout_t a = nullptr, b = nullptr, c = nullptr;
+  hipblasLtMatmulPreference_t preference = nullptr;
+  ~LtPlan() {
+    if (preference)
+      gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+    if (c)
+      gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(c));
+    if (b)
+      gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(b));
+    if (a)
+      gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(a));
+    if (operation)
+      gufo::hip::LogCleanupError(hipblasLtMatmulDescDestroy(operation));
+  }
+};
+void Layout(hipblasLtMatrixLayout_t* layout, std::size_t rows,
+            std::size_t columns, std::size_t leading, std::int64_t stride,
+            int batch) {
+  Check(hipblasLtMatrixLayoutCreate(layout, HIP_R_16BF, rows, columns, leading),
+        "create PV layout");
+  Check(
+      hipblasLtMatrixLayoutSetAttribute(
+          *layout, HIPBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch, sizeof(batch)),
+      "set PV batch count");
+  Check(hipblasLtMatrixLayoutSetAttribute(
+            *layout, HIPBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &stride,
+            sizeof(stride)),
+        "set PV batch stride");
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 4) {
+    std::cerr
+        << "usage: hymemory_pv_probe TEACHER_DIR OUTPUT_DIR WORKSPACE_BYTES\n";
+    return 2;
+  }
+  try {
+    const std::filesystem::path source(argv[1]), output(argv[2]);
+    if (std::filesystem::exists(output))
+      throw std::invalid_argument("refusing existing PV output directory");
+    const auto metadata = hymemory::ReadJson(source / "report.json");
+    const auto queries = metadata.find("input_ids")->items().size();
+    if (!queries || queries > 4097)
+      throw std::invalid_argument("PV diagnostic permits at most 4097 queries");
+    const auto keys = queries;
+    std::vector<std::size_t> selected;
+    for (const auto& value : metadata.find("detail_query_rows")->items()) {
+      const auto row = value.as_size(queries);
+      if (row >= queries)
+        throw std::invalid_argument("invalid selected teacher row");
+      selected.push_back(row);
+    }
+    if (selected.empty())
+      throw std::invalid_argument("PV diagnostic requires selected query rows");
+    const auto workspace_bytes = std::stoull(argv[3]);
+    if (!workspace_bytes || workspace_bytes > (256ULL << 20))
+      throw std::invalid_argument(
+          "PV workspace must be between 1 byte and 256 MiB");
+    const auto v = ReadTeacher(source / "text.block.0.value.f32",
+                               keys * kKvHeads * kDimension);
+    const auto p =
+        ReadTeacher(source / "text.block.0.attention.probabilities.f32",
+                    kHeads * selected.size() * keys);
+    const auto expected = ReadTeacher(source / "text.block.0.attention.f32",
+                                      selected.size() * kHeads * kDimension);
+    std::filesystem::create_directories(output);
+    auto report = j::Value::object();
+    report["schema"] = "hymemory.pv-layout-probe.v1";
+    report["queries"] = static_cast<unsigned long long>(queries);
+    report["keys"] = static_cast<unsigned long long>(keys);
+    report["heads"] = static_cast<unsigned long long>(kHeads);
+    report["workspace_bytes"] = workspace_bytes;
+    report["unobserved_probability_rows"] =
+        "zero; original GEMM dimensions retained";
+    report["source"] = source.string();
+    auto variants = j::Value::array();
+    Handles handles;
+    Check(hipblasCreate(&handles.blas), "create PV hipBLAS handle");
+    Check(hipblasLtCreate(&handles.lt), "create PV hipBLASLt handle");
+    n::DeviceBuffer workspace(workspace_bytes);
+    Check(hipblasSetWorkspace(handles.blas, workspace.data(), workspace.size()),
+          "set bounded PV workspace");
+    constexpr float alpha = 1.F, beta = 0.F;
+    for (const std::string mode :
+         {"hipblas.token-major", "hipblas.head-major", "hipblaslt.head-major",
+          "hipblaslt.token-major"}) {
+      auto item = j::Value::object();
+      item["name"] = mode;
+      const bool head_major = mode.ends_with(".head-major");
+      try {
+        std::vector<Word> probabilities(queries * kHeads * keys, 0);
+        std::vector<Word> values(head_major ? kHeads * keys * kDimension
+                                            : v.size());
+        if (head_major) {
+          for (std::size_t head = 0; head < kHeads; ++head)
+            for (std::size_t row = 0; row < keys; ++row)
+              for (std::size_t d = 0; d < kDimension; ++d)
+                values[(head * keys + row) * kDimension + d] =
+                    v[(row * kKvHeads + head / (kHeads / kKvHeads)) *
+                          kDimension +
+                      d];
+        } else
+          values = v;
+        for (std::size_t head = 0; head < kHeads; ++head)
+          for (std::size_t row = 0; row < selected.size(); ++row)
+            for (std::size_t key = 0; key < keys; ++key) {
+              const auto destination =
+                  head_major ? (head * queries + selected[row]) * keys + key
+                             : (selected[row] * kHeads + head) * keys + key;
+              probabilities[destination] =
+                  p[(head * selected.size() + row) * keys + key];
+            }
+        n::DeviceBuffer device_p, device_v,
+            device_out(queries * kHeads * kDimension * 2);
+        device_p.Upload(std::as_bytes(std::span(probabilities)));
+        device_v.Upload(std::as_bytes(std::span(values)));
+        if (mode.starts_with("hipblaslt.")) {
+          LtPlan plan;
+          Check(hipblasLtMatmulDescCreate(&plan.operation, HIPBLAS_COMPUTE_32F,
+                                          HIP_R_32F),
+                "create PV operation");
+          const auto ordinary = HIPBLAS_OP_N;
+          Check(hipblasLtMatmulDescSetAttribute(plan.operation,
+                                                HIPBLASLT_MATMUL_DESC_TRANSA,
+                                                &ordinary, sizeof(ordinary)),
+                "set PV transposeA");
+          Check(hipblasLtMatmulDescSetAttribute(plan.operation,
+                                                HIPBLASLT_MATMUL_DESC_TRANSB,
+                                                &ordinary, sizeof(ordinary)),
+                "set PV transposeB");
+          const auto batches = head_major ? kHeads : kHeads / kKvHeads;
+          Layout(&plan.a, kDimension, keys,
+                 head_major ? kDimension : kKvHeads * kDimension,
+                 head_major ? keys * kDimension : 0, batches);
+          Layout(&plan.b, keys, queries, head_major ? keys : kHeads * keys,
+                 head_major ? queries * keys : keys, batches);
+          Layout(&plan.c, kDimension, queries,
+                 head_major ? kDimension : kHeads * kDimension,
+                 head_major ? queries * kDimension : kDimension, batches);
+          Check(hipblasLtMatmulPreferenceCreate(&plan.preference),
+                "create PV preference");
+          const std::size_t bytes = workspace_bytes;
+          Check(hipblasLtMatmulPreferenceSetAttribute(
+                    plan.preference, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES,
+                    &bytes, sizeof(bytes)),
+                "set PV Lt workspace limit");
+          // Pinned Torch's USE_ROCM bgemm path does not override alignment
+          // preference attributes. Preserve the native descriptor defaults.
+          hipblasLtMatmulHeuristicResult_t heuristic{};
+          int returned = 0;
+          Check(hipblasLtMatmulAlgoGetHeuristic(
+                    handles.lt, plan.operation, plan.a, plan.b, plan.c, plan.c,
+                    plan.preference, 1, &heuristic, &returned),
+                "select PV Lt algorithm");
+          if (returned != 1 || heuristic.state != HIPBLAS_STATUS_SUCCESS)
+            throw std::runtime_error(
+                "no PV Lt heuristic; no fallback in diagnostic");
+          item["heuristic_workspace_bytes"] =
+              static_cast<unsigned long long>(heuristic.workspaceSize);
+          for (std::size_t group = 0; group < (head_major ? 1 : kKvHeads);
+               ++group) {
+            const auto head = group * batches;
+            auto* destination = static_cast<Word*>(device_out.data()) +
+                                (head_major ? 0 : head * kDimension);
+            Check(hipblasLtMatmul(handles.lt, plan.operation, &alpha,
+                                  static_cast<const Word*>(device_v.data()) +
+                                      (head_major ? 0 : group * kDimension),
+                                  plan.a,
+                                  static_cast<const Word*>(device_p.data()) +
+                                      (head_major ? 0 : head * keys),
+                                  plan.b, &beta, destination, plan.c,
+                                  destination, plan.c, &heuristic.algo,
+                                  workspace.data(), bytes, nullptr),
+                  "run PV hipBLASLt");
+          }
+        } else {
+          const auto batches = head_major ? kHeads : kHeads / kKvHeads;
+          const auto calls = head_major ? 1 : kKvHeads;
+          for (std::size_t group = 0; group < calls; ++group) {
+            const auto head = group * batches;
+            Check(
+                hipblasGemmStridedBatchedEx(
+                    handles.blas, HIPBLAS_OP_N, HIPBLAS_OP_N, kDimension,
+                    queries, keys, &alpha,
+                    static_cast<const Word*>(device_v.data()) +
+                        (head_major ? 0 : group * kDimension),
+                    HIP_R_16BF, head_major ? kDimension : kKvHeads * kDimension,
+                    head_major ? keys * kDimension : 0,
+                    static_cast<const Word*>(device_p.data()) +
+                        (head_major ? 0 : head * keys),
+                    HIP_R_16BF, head_major ? keys : kHeads * keys,
+                    head_major ? queries * keys : keys, &beta,
+                    static_cast<Word*>(device_out.data()) +
+                        (head_major ? 0 : head * kDimension),
+                    HIP_R_16BF, head_major ? kDimension : kHeads * kDimension,
+                    head_major ? queries * kDimension : kDimension, batches,
+                    HIPBLAS_COMPUTE_32F, HIPBLAS_GEMM_DEFAULT),
+                "run PV hipBLAS");
+          }
+        }
+        std::vector<Word> result(queries * kHeads * kDimension),
+            saved(expected.size());
+        n::Check(hipMemcpy(result.data(), device_out.data(), device_out.size(),
+                           hipMemcpyDeviceToHost),
+                 "read PV result");
+        std::size_t mismatches = 0;
+        float max_abs = 0.F;
+        for (std::size_t row = 0; row < selected.size(); ++row)
+          for (std::size_t head = 0; head < kHeads; ++head)
+            for (std::size_t d = 0; d < kDimension; ++d) {
+              const auto src =
+                  head_major ? (head * queries + selected[row]) * kDimension + d
+                             : (selected[row] * kHeads + head) * kDimension + d;
+              const auto dst = (row * kHeads + head) * kDimension + d;
+              saved[dst] = result[src];
+              if (saved[dst] != expected[dst]) {
+                ++mismatches;
+                const auto a =
+                    std::bit_cast<float>(std::uint32_t(saved[dst]) << 16);
+                const auto b =
+                    std::bit_cast<float>(std::uint32_t(expected[dst]) << 16);
+                max_abs = std::max(max_abs, std::abs(a - b));
+              }
+            }
+        std::ofstream file(output / (mode + ".bf16"), std::ios::binary);
+        file.write(reinterpret_cast<const char*>(saved.data()),
+                   saved.size() * 2);
+        if (!file)
+          throw std::runtime_error("cannot save PV output");
+        item["status"] = "measured";
+        item["bf16_word_mismatches"] =
+            static_cast<unsigned long long>(mismatches);
+        item["elements"] = static_cast<unsigned long long>(expected.size());
+        item["max_abs"] = max_abs;
+      } catch (const std::exception& error) {
+        item["status"] = "failed";
+        item["error"] = error.what();
+      }
+      variants.push_back(std::move(item));
+    }
+    report["variants"] = std::move(variants);
+    std::ofstream file(output / "report.json");
+    file << report.dump() << '\n';
+    if (!file)
+      throw std::runtime_error("cannot save PV report");
+    std::cout << report.dump() << '\n';
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

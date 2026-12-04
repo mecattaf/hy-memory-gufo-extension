@@ -36,6 +36,8 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, help="Override each case's generation limit")
     parser.add_argument("--token-ids", type=Path,
                         help="Trace supplied token IDs instead of the rendered prompt (one selected case)")
+    parser.add_argument("--decode-prefix-ids", type=Path,
+                        help="Force these full-reference generated IDs into a cache; observe only the final one-query forward")
     parser.add_argument("--layer-limit", type=int,
                         help="Load and trace only the first N layers for bounded operator qualification")
     parser.add_argument("--logits-to-keep", type=int,
@@ -45,10 +47,13 @@ def main() -> None:
                         help="Also trace operator outputs for this layer index")
     parser.add_argument("--trace-query-rows",
                         help="Comma-separated token rows for detail traces; post-layer/final/logits remain full")
+    parser.add_argument("--trace-full-stages", default="",
+                        help="Comma-separated detail stage names exempt from query-row selection")
     parser.add_argument("--expected-transformers", default="5.23.0")
     parser.add_argument("--expected-modeling-sha256",
                         default="be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8")
     args = parser.parse_args()
+    full_stages = set(filter(None, args.trace_full_stages.split(",")))
     if args.logits_to_keep is not None and args.logits_to_keep < 0:
         raise ValueError("--logits-to-keep must be nonnegative")
     selected_rows = None
@@ -167,6 +172,7 @@ def main() -> None:
         "vocabulary_size": len(tokenizer), "logit_width": config.vocab_size,
         "layer_limit": args.layer_limit, "trace_instrumented": args.trace,
         "trace_query_rows": selected_rows,
+        "trace_full_stages": sorted(full_stages),
         "logits_to_keep": args.logits_to_keep,
         "omitted_later_layer_keys": sorted(omitted_layer_keys),
     }
@@ -189,11 +195,51 @@ def main() -> None:
                 raise ValueError("--token-ids requires exactly one --case")
             supplied = json.loads(args.token_ids.read_text())
             input_ids = supplied if isinstance(supplied, list) else supplied["ids"]
-        (destination / "input.json").write_text(json.dumps({
+        prompt_input_ids = input_ids
+        decode_prefix_ids = None
+        past_key_values = None
+        warm_seconds = 0.0
+        if args.decode_prefix_ids:
+            if not args.case or len(args.case) != 1:
+                raise ValueError("--decode-prefix-ids requires exactly one --case")
+            supplied = json.loads(args.decode_prefix_ids.read_text())
+            decode_prefix_ids = supplied if isinstance(supplied, list) else supplied["ids"]
+            if (not decode_prefix_ids or
+                any(type(token) is not int or not 0 <= token < len(tokenizer)
+                    for token in decode_prefix_ids)):
+                raise ValueError("The forced prefix must contain valid tokenizer IDs")
+            # Warm the full prompt, then prefix tokens 0..N-2. Only token
+            # N-1 is observed below, at absolute position prompt_len+N-1;
+            # its logits predict generated index N. Prefix IDs are inputs
+            # from a separately frozen full-model reference, even for an
+            # explicitly bounded layer trace. Do not let a bounded model's
+            # greedy choices alter those inputs.
+            warm_started = time.monotonic()
+            with torch.inference_mode():
+                warm = model(input_ids=torch.tensor([prompt_input_ids],
+                             dtype=torch.long, device="cuda"),
+                             use_cache=True, logits_to_keep=1)
+                for token in decode_prefix_ids[:-1]:
+                    warm = model(input_ids=torch.tensor([[token]],
+                                 dtype=torch.long, device="cuda"),
+                                 past_key_values=warm.past_key_values,
+                                 use_cache=True, logits_to_keep=1)
+                past_key_values = warm.past_key_values
+            torch.cuda.synchronize()
+            warm_seconds = time.monotonic() - warm_started
+            input_ids = [decode_prefix_ids[-1]]
+        input_record = {
             "messages": case["messages"], "rendered": rendered,
             "reasoning_effort": case.get("reasoning_effort", "no_think"),
             "ids": input_ids, "token_ids_override": bool(args.token_ids),
-            "rendered_ids": rendered_ids}, ensure_ascii=False, indent=2) + "\n")
+            "rendered_ids": rendered_ids}
+        if decode_prefix_ids is not None:
+            input_record.update({"prompt_input_ids": prompt_input_ids,
+                                 "decode_prefix_ids": decode_prefix_ids,
+                                 "decode_prefix_file_sha256": sha256(args.decode_prefix_ids),
+                                 "captured_position": len(prompt_input_ids) + len(decode_prefix_ids) - 1,
+                                 "generated_index_to_predict": len(decode_prefix_ids)})
+        (destination / "input.json").write_text(json.dumps(input_record, ensure_ascii=False, indent=2) + "\n")
         ids = torch.tensor([input_ids], dtype=torch.long, device="cuda")
         if selected_rows is not None and max(selected_rows) >= len(input_ids):
             raise ValueError("A selected trace row exceeds the input length")
@@ -214,7 +260,7 @@ def main() -> None:
                 # change the model inputs, outputs, or any attention math.
                 # Attention matrices remain [head, selected-query, key];
                 # normal operator outputs remain token-major.
-                if select_rows and row_indices is not None:
+                if select_rows and row_indices is not None and stage not in full_stages:
                     value = value.index_select(-2, row_indices)
                 trace[stage] = value.detach().to("cpu", torch.float32).reshape(-1, value.shape[-1]).numpy()
             def save(name, head_major=False, input_value=False, tuple_index=0,
@@ -246,8 +292,13 @@ def main() -> None:
                     snapshot(f"text.block.{index}.attention.softmax", result)
                 return result
             def observe_attention(module, *values, **kwargs):
-                result = original_attention(module, *values, **kwargs)
                 index = module.layer_idx
+                if decode_prefix_ids is not None and index in args.trace_detail:
+                    snapshot(f"text.block.{index}.key.cached", values[1], True,
+                             select_rows=False)
+                    snapshot(f"text.block.{index}.value.cached", values[2], True,
+                             select_rows=False)
+                result = original_attention(module, *values, **kwargs)
                 if index in args.trace_detail:
                     snapshot(f"text.block.{index}.attention.probabilities", result[1])
                 return result
@@ -296,7 +347,11 @@ def main() -> None:
                 source_dtypes["text.rope.inv_freq"] = str(model.model.rotary_emb.inv_freq.dtype)
             try:
                 kept_logits = args.logits_to_keep if args.logits_to_keep is not None else (0 if args.trace else 1)
-                output = model(input_ids=ids, use_cache=True, logits_to_keep=kept_logits)
+                model_kwargs = {"input_ids": ids, "use_cache": True,
+                                "logits_to_keep": kept_logits}
+                if past_key_values is not None:
+                    model_kwargs["past_key_values"] = past_key_values
+                output = model(**model_kwargs)
             finally:
                 for module, attribute, original in restore_functions:
                     setattr(module, attribute, original)
@@ -305,6 +360,8 @@ def main() -> None:
             for hook in hooks:
                 hook.remove()
             if args.trace:
+                if not full_stages.issubset(trace):
+                    raise ValueError(f"Requested full trace stages were not captured: {sorted(full_stages.difference(trace))}")
                 trace["text.logits"] = output.logits[0].float().cpu().numpy()
                 source_dtypes["text.logits"] = str(output.logits.dtype)
                 source_dtypes["text.embedding"] = str(model.model.embed_tokens.weight.dtype)
@@ -316,7 +373,15 @@ def main() -> None:
                     for key, value in trace.items()}, indent=2) + "\n")
                 (destination / "report.json").write_text(json.dumps({
                     "status": "captured", "input_ids": input_ids,
+                    **({"prompt_input_ids": prompt_input_ids,
+                        "decode_prefix_ids": decode_prefix_ids,
+                        "captured_position": len(prompt_input_ids) + len(decode_prefix_ids) - 1,
+                        "generated_index_to_predict": len(decode_prefix_ids),
+                        "warm_seconds": warm_seconds,
+                        "forward_mode": "forced-prefix cached one-query"}
+                       if decode_prefix_ids is not None else {}),
                     "detail_query_rows": selected_rows,
+                    "full_detail_stages": sorted(full_stages),
                     "stages": [{"name": key, "file": key + ".f32", "rows": value.shape[0],
                                 "width": value.shape[1], "dtype": "F32",
                                 "source_dtype": source_dtypes[key]}

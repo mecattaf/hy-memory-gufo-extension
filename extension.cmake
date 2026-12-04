@@ -85,6 +85,15 @@ if(TARGET hymemory_eval_probe)
 endif()
 
 gufo_extension_target(
+  NAME hymemory_pv_probe
+  SOURCES tools/pv_probe.cpp
+  LINK_LIBRARIES gufo_hymemory_hip gufo_ext_runtime gufo_ext_core gufo_ext_hip hip::host
+)
+if(TARGET hymemory_pv_probe)
+  target_include_directories(hymemory_pv_probe PRIVATE "${GUFO_EXTENSION_BUILD_ROOT}/src")
+endif()
+
+gufo_extension_target(
   NAME hymemory_runner_probe
   SOURCES tools/runner_probe.cpp
   LINK_LIBRARIES gufo_hymemory_hip gufo_ext_runtime gufo_ext_core gufo_ext_cache gufo_ext_hip hip::host

@@ -112,6 +112,14 @@
         "testing"
       ],
       "role": "test"
+    },
+    "hymemory_pv_probe": {
+      "requires": [
+        "hip",
+        "linux",
+        "testing"
+      ],
+      "role": "test"
     }
   },
   "tests": [

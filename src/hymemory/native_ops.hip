@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "native_ops.hpp"
+#include "released_rope.hpp"
 
 namespace hymemory::native {
 namespace {
@@ -346,45 +347,66 @@ __global__ void EagerScaleMaskKernel(Bf16* scores, std::size_t count,
 // Match the pinned Torch ROCm SoftMax.cu fast kernels for K > 2048.
 // They use 512 threads, ILP=4, __expf, shuffle-down block reductions,
 // and an inverse-sum multiplication epilogue. The BSD notice is retained.
-template <bool Maximum>
+template<bool Maximum>
 __device__ float TorchSoftmaxBlockReduce(float value, float* shared) {
   constexpr float lowest = -3.4028234663852886e38F;
   for (unsigned offset = kWave / 2; offset; offset /= 2) {
     const float other = __shfl_down(value, offset, kWave);
-    if constexpr (Maximum) value = value > other ? value : other;
-    else value += other;
+    if constexpr (Maximum)
+      value = value > other ? value : other;
+    else
+      value += other;
   }
   __syncthreads();
   const auto lane = threadIdx.x % kWave;
   const auto warp = threadIdx.x / kWave;
-  if (lane == 0) shared[warp] = value;
+  if (lane == 0)
+    shared[warp] = value;
   __syncthreads();
   value = threadIdx.x < blockDim.x / kWave ? shared[lane]
-                                          : (Maximum ? lowest : 0.F);
+                                           : (Maximum ? lowest : 0.F);
   if (warp == 0) {
     for (unsigned offset = kWave / 2; offset; offset /= 2) {
       const float other = __shfl_down(value, offset, kWave);
-      if constexpr (Maximum) value = value > other ? value : other;
-      else value += other;
+      if constexpr (Maximum)
+        value = value > other ? value : other;
+      else
+        value += other;
     }
   }
-  if (threadIdx.x == 0) shared[0] = value;
+  if (threadIdx.x == 0)
+    shared[0] = value;
   __syncthreads();
   return shared[0];
 }
 
-template <bool Exponentiate>
+template<bool Exponentiate>
 __device__ float TorchSoftmaxCombine(float accumulator, Bf16 raw,
                                      float maximum) {
   const float value = Read(raw);
-  if constexpr (Exponentiate) return accumulator + __expf(value - maximum);
-  else return accumulator > value ? accumulator : value;
+  if constexpr (Exponentiate)
+    return accumulator + __expf(value - maximum);
+  else
+    return accumulator > value ? accumulator : value;
 }
 
-template <bool Exponentiate>
+template<bool Exponentiate>
 __device__ float TorchSoftmaxIlpReduce(const Bf16* row, std::size_t keys,
-                                      std::size_t shift, float maximum) {
+                                       std::size_t shift, float maximum) {
   float accumulator = Exponentiate ? 0.F : -3.4028234663852886e38F;
+  if (keys % 4 == 0) {
+    // Pinned ROCm dispatches aligned widths to ForwardGmem, which keeps
+    // the final partial block in four-element vectors. ForwardFast instead
+    // assigns its tail one scalar per thread; those reduction orders differ.
+    for (std::size_t vector = threadIdx.x; vector * 4 < keys;
+         vector += blockDim.x) {
+#pragma unroll
+      for (unsigned i = 0; i < 4; ++i)
+        accumulator = TorchSoftmaxCombine<Exponentiate>(
+            accumulator, row[vector * 4 + i], maximum);
+    }
+    return accumulator;
+  }
   std::size_t size = keys, base = 0;
   if (shift) {
     if (threadIdx.x >= shift)
@@ -402,13 +424,14 @@ __device__ float TorchSoftmaxIlpReduce(const Bf16* row, std::size_t keys,
           accumulator, row[base + vector * 4 + i], maximum);
   }
   for (std::size_t i = size - tail + threadIdx.x; i < size; i += blockDim.x)
-    accumulator = TorchSoftmaxCombine<Exponentiate>(
-        accumulator, row[base + i], maximum);
+    accumulator =
+        TorchSoftmaxCombine<Exponentiate>(accumulator, row[base + i], maximum);
   return accumulator;
 }
 
 __global__ void EagerLargeSoftmaxKernel(Bf16* scores, std::size_t keys,
-                                       std::size_t queries, std::size_t heads) {
+                                        std::size_t queries,
+                                        std::size_t heads) {
   __shared__ float shared[512 / kWave];
   const auto token_major_row = std::size_t(blockIdx.x);
   auto* row = scores + token_major_row * keys;
@@ -418,7 +441,8 @@ __global__ void EagerLargeSoftmaxKernel(Bf16* scores, std::size_t keys,
   const auto head = token_major_row % heads;
   const auto torch_row = head * queries + query;
   const auto shift = (torch_row * keys) % 4;
-  const auto local_maximum = TorchSoftmaxIlpReduce<false>(row, keys, shift, 0.F);
+  const auto local_maximum =
+      TorchSoftmaxIlpReduce<false>(row, keys, shift, 0.F);
   const auto maximum = TorchSoftmaxBlockReduce<true>(local_maximum, shared);
   const auto local_sum = TorchSoftmaxIlpReduce<true>(row, keys, shift, maximum);
   const auto sum = TorchSoftmaxBlockReduce<false>(local_sum, shared);
@@ -695,12 +719,20 @@ DeviceBuffer RopeFrequencies(std::size_t dimension, float theta) {
   if (!dimension || dimension % 2 || !std::isfinite(theta) || theta <= 0.F)
     throw std::invalid_argument(
         "invalid HyMemory rotary frequency configuration");
-  // The pinned teacher constructs inv_freq on the CPU before transferring
-  // its nonpersistent buffer. GPU powf has a different approximation. Keep
-  // the float positive-power and reciprocal boundaries of that CPU formula.
+  // The pinned teacher constructs inv_freq with a CPU vector power before
+  // transferring its nonpersistent buffer. Its released profile differs
+  // from scalar powf; preserve those independently captured F32 bits.
   std::vector<float> frequencies(dimension / 2);
-  for (std::size_t i = 0; i < frequencies.size(); ++i)
-    frequencies[i] = 1.F / std::pow(theta, 2.F * float(i) / float(dimension));
+  if (dimension == 128 && theta == 11158840.F) {
+    for (std::size_t i = 0; i < frequencies.size(); ++i)
+      frequencies[i] =
+          std::bit_cast<float>(detail::kReleasedRopeFrequencyBits[i]);
+  } else {
+    // Explicit in-memory toy profiles use the generic CPU formula. Released
+    // checkpoint validation requires the exact theta/head-width profile above.
+    for (std::size_t i = 0; i < frequencies.size(); ++i)
+      frequencies[i] = 1.F / std::pow(theta, 2.F * float(i) / float(dimension));
+  }
   DeviceBuffer result;
   result.Upload(std::as_bytes(std::span(frequencies)));
   return result;
@@ -780,6 +812,10 @@ struct Blas::Impl {
   std::map<std::tuple<std::size_t, std::size_t, std::size_t, bool>,
            std::unique_ptr<Plan>>
       plans;
+  std::map<std::tuple<std::size_t, std::size_t, std::size_t, std::size_t,
+                      std::size_t>,
+           std::unique_ptr<Plan>>
+      pv_plans;
   Impl() {
     try {
       LtCheck(hipblasLtCreate(&handle), "create Hy-Memory hipBLASLt handle");
@@ -795,6 +831,7 @@ struct Blas::Impl {
     }
   }
   ~Impl() {
+    pv_plans.clear();
     plans.clear();
     if (handle)
       gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
@@ -849,6 +886,71 @@ struct Blas::Impl {
           "hipBLASLt has no Hy-Memory algorithm for this shape");
     plan->algorithm = result.algo;
     return *plans.emplace(key, std::move(plan)).first->second;
+  }
+  Plan& ResolvePv(std::size_t queries, std::size_t keys, std::size_t heads,
+                  std::size_t key_heads, std::size_t dimension) {
+    const auto key =
+        std::make_tuple(queries, keys, heads, key_heads, dimension);
+    if (auto found = pv_plans.find(key); found != pv_plans.end())
+      return *found->second;
+    auto plan = std::make_unique<Plan>();
+    LtCheck(hipblasLtMatmulDescCreate(&plan->operation, HIPBLAS_COMPUTE_32F,
+                                      HIP_R_32F),
+            "create Hy-Memory PV descriptor");
+    const auto ordinary = HIPBLAS_OP_N;
+    for (auto attribute :
+         {HIPBLASLT_MATMUL_DESC_TRANSA, HIPBLASLT_MATMUL_DESC_TRANSB})
+      LtCheck(hipblasLtMatmulDescSetAttribute(plan->operation, attribute,
+                                              &ordinary, sizeof(ordinary)),
+              "set Hy-Memory PV operation");
+    LtCheck(hipblasLtMatrixLayoutCreate(&plan->weight, HIP_R_16BF, dimension,
+                                        keys, Int(key_heads * dimension)),
+            "create Hy-Memory PV value layout");
+    LtCheck(hipblasLtMatrixLayoutCreate(&plan->input, HIP_R_16BF, keys, queries,
+                                        Int(heads * keys)),
+            "create Hy-Memory PV probability layout");
+    LtCheck(hipblasLtMatrixLayoutCreate(&plan->output, HIP_R_16BF, dimension,
+                                        queries, Int(heads * dimension)),
+            "create Hy-Memory PV output layout");
+    const int batch = Int(heads / key_heads);
+    for (const auto [layout, stride] :
+         {std::pair{plan->weight, std::int64_t{0}},
+          std::pair{plan->input, static_cast<std::int64_t>(keys)},
+          std::pair{plan->output, static_cast<std::int64_t>(dimension)}}) {
+      LtCheck(hipblasLtMatrixLayoutSetAttribute(
+                  layout, HIPBLASLT_MATRIX_LAYOUT_BATCH_COUNT, &batch,
+                  sizeof(batch)),
+              "set Hy-Memory PV batch count");
+      LtCheck(hipblasLtMatrixLayoutSetAttribute(
+                  layout, HIPBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET, &stride,
+                  sizeof(stride)),
+              "set Hy-Memory PV batch stride");
+    }
+    hipblasLtMatmulPreference_t preference = nullptr;
+    LtCheck(hipblasLtMatmulPreferenceCreate(&preference),
+            "create Hy-Memory PV preference");
+    constexpr auto bytes = kWorkspaceBytes;
+    const auto status = hipblasLtMatmulPreferenceSetAttribute(
+        preference, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &bytes,
+        sizeof(bytes));
+    if (status != HIPBLAS_STATUS_SUCCESS) {
+      gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+      LtCheck(status, "set Hy-Memory PV workspace");
+    }
+    // Pinned Torch ROCm bgemm requests one Lt heuristic with an 80 MiB
+    // workspace limit and leaves alignment/reduction preferences at defaults.
+    hipblasLtMatmulHeuristicResult_t result{};
+    int returned = 0;
+    const auto heuristic = hipblasLtMatmulAlgoGetHeuristic(
+        handle, plan->operation, plan->weight, plan->input, plan->output,
+        plan->output, preference, 1, &result, &returned);
+    gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+    LtCheck(heuristic, "select Hy-Memory PV algorithm");
+    if (returned != 1 || result.state != HIPBLAS_STATUS_SUCCESS)
+      throw std::runtime_error(
+          "hipBLASLt has no Hy-Memory PV algorithm for this shape");
+    plan->algorithm = result.algo;
+    return *pv_plans.emplace(key, std::move(plan)).first->second;
   }
   void Linear(const void* input, const void* weight, void* output,
               std::size_t rows, std::size_t out, std::size_t in, bool fp32,
@@ -963,20 +1065,19 @@ void Blas::Attention(
   }
   if (observer)
     observer("attention.probabilities", scores, queries, heads * keys);
+  auto& pv = impl_->ResolvePv(queries, keys, heads, key_heads, dimension);
   for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
     const auto head = kv_head * group_heads;
     // Column-major Y[D,Q] = V[D,K] P[K,Q]. Token-major cache/output
     // leading dimensions retain Gufo's ordinary KV representation, and
     // strideA=0 shares one KV head across its query-head group.
-    LtCheck(hipblasGemmStridedBatchedEx(
-                impl_->bmm, HIPBLAS_OP_N, HIPBLAS_OP_N, Int(dimension),
-                Int(queries), Int(keys), &alpha,
+    auto* destination = static_cast<Bf16*>(output) + head * dimension;
+    LtCheck(hipblasLtMatmul(
+                impl_->handle, pv.operation, &alpha,
                 static_cast<const Bf16*>(value) + kv_head * dimension,
-                HIP_R_16BF, Int(key_heads * dimension), 0, scores + head * keys,
-                HIP_R_16BF, Int(heads * keys), keys, &beta,
-                static_cast<Bf16*>(output) + head * dimension, HIP_R_16BF,
-                Int(heads * dimension), dimension, Int(group_heads),
-                HIPBLAS_COMPUTE_32F, HIPBLAS_GEMM_DEFAULT),
+                pv.weight, scores + head * keys, pv.input, &beta, destination,
+                pv.output, destination, pv.output, &pv.algorithm,
+                impl_->workspace.data(), impl_->workspace.size(), stream),
             "Hy-Memory eager PV bmm");
   }
 }

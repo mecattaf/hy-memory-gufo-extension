@@ -306,6 +306,25 @@ def compare_routing(native_directory: Path, reference_directory: Path,
     return result
 
 
+def verify_forced_history(native: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any] | None:
+    fields = ("prompt_input_ids", "decode_prefix_ids", "start_position")
+    if not any(field in report for report in (native, reference) for field in fields):
+        return None
+    for field in fields:
+        if field not in native or field not in reference or native[field] != reference[field]:
+            raise ValueError(f"forced decode history differs or is missing: {field}")
+    prompt, prefix = native["prompt_input_ids"], native["decode_prefix_ids"]
+    if not isinstance(prompt, list) or not prompt or not isinstance(prefix, list) or not prefix:
+        raise ValueError("forced decode history must contain nonempty prompt and prefix IDs")
+    if native["start_position"] != len(prompt) + len(prefix) - 1:
+        raise ValueError("forced decode history has inconsistent cache position")
+    for report in (native, reference):
+        if report.get("input_ids") != [prefix[-1]]:
+            raise ValueError("captured input token differs from the forced prefix's last ID")
+    return {"matched": True, "prompt_tokens": len(prompt),
+            "decode_prefix_tokens": len(prefix), "start_position": native["start_position"]}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native", type=Path)
@@ -326,6 +345,7 @@ def main() -> None:
         reference_ids = reference_ids[0]
     if native_ids is not None and reference_ids is not None and native_ids != reference_ids:
         raise SystemExit("input-ID vectors differ; refusing a mismatched-prompt comparison")
+    forced_history = verify_forced_history(native_report, reference_report)
     common = sorted(native_stages.keys() & reference_stages.keys(), key=stage_key)
     if not common:
         raise SystemExit("no recorded stages in common")
@@ -337,6 +357,7 @@ def main() -> None:
         "native_capture_status": native_report.get("status"),
         "reference_capture_status": reference_report.get("status"),
         "input_ids_match": native_ids == reference_ids if native_ids is not None and reference_ids is not None else None,
+        "forced_decode_history": forced_history,
         "native_only_stages": sorted(native_stages.keys() - reference_stages.keys(), key=stage_key),
         "reference_only_stages": sorted(reference_stages.keys() - native_stages.keys(), key=stage_key),
         "first_bitwise_mismatching_stage": None,

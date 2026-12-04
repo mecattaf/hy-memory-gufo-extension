@@ -89,6 +89,23 @@ class ComparisonMetrics(unittest.TestCase):
         result = COMPARE.compare_values(native, teacher, logits=False)
         self.assertEqual(result["bitwise_f32_mismatches"], 0)
 
+    def test_forced_decode_history_requires_identical_cache_prefix(self):
+        native = {"input_ids": [5], "prompt_input_ids": [1, 2],
+                  "decode_prefix_ids": [4, 5], "start_position": 3}
+        teacher = dict(native)
+        self.assertTrue(COMPARE.verify_forced_history(native, teacher)["matched"])
+        teacher["prompt_input_ids"] = [1, 3]
+        with self.assertRaisesRegex(ValueError, "prompt_input_ids"):
+            COMPARE.verify_forced_history(native, teacher)
+        teacher = dict(native)
+        teacher.pop("decode_prefix_ids")
+        with self.assertRaisesRegex(ValueError, "decode_prefix_ids"):
+            COMPARE.verify_forced_history(native, teacher)
+        teacher = dict(native)
+        teacher["input_ids"] = [6]
+        with self.assertRaisesRegex(ValueError, "captured input token"):
+            COMPARE.verify_forced_history(native, teacher)
+
     def test_routing_weights_align_by_expert_id(self):
         native_ids = self.stage("native_ids", [[7, 2]], "U32")
         teacher_ids = self.stage("teacher_ids", [[2, 7]])
