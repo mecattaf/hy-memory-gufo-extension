@@ -7,7 +7,8 @@ safetensors checkpoint. No weight quantization or Python serving process.
 Validation against Gufo 0.39.0, API 0.3.65 is recorded per source and installed
 module in [QUALIFICATION.md](docs/QUALIFICATION.md): exact BF16 reference
 comparisons and HTTP/cache checks. It uses the GPU; no NPU is required.
-Memory quality and performance comparisons are separate work.
+The [eight-case BF16/Q8 evaluation](docs/EVALUATION.md) records memory-writing
+results separately from implementation fidelity.
 The [registry submission](https://github.com/gufo-org/gufo-extension/pull/45)
 is open for review; the extension has not yet been accepted into the catalog.
 
@@ -59,7 +60,8 @@ scratch, so the model's positional limit is not a tested memory guarantee.
 current evidence. Reference tests preserve the original tokenizer/template,
 generated IDs including EOS, layer states, exact package versions and every
 checkpoint-loading adaptation. Tests that skip missing weights do not count
-as numerical passes. No speed or quality comparison is claimed yet.
+as numerical passes. The separate writer evaluation makes no general quality
+ranking or statistical speed-superiority claim.
 
 The extension uses Gufo's scheduler, sampling, constraints, state accounting
 and component cache interfaces. It supplies its own HYV3 model math and

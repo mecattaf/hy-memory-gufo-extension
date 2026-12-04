@@ -1,0 +1,1011 @@
+{
+  "title": "Hy-Memory native BF16 fidelity and eight fictional SDK writer cases",
+  "status": "Completed Hy-Memory BF16/Q8 evaluation, 2026-12-04",
+  "scope": {
+    "cases": 8,
+    "tasks": "Four extraction and four reconciliation writer calls; not an end-to-end SDK memory/retrieval evaluation.",
+    "privacy": "All people, organizations, services and conversations are fictional. No private historical prompts, facts, results or score appear here.",
+    "SDK_repository": "https://github.com/Tencent-Hunyuan/Hy-Memory",
+    "SDK_prompt_revision": "9737431cf8965124b115f0e26cb0ff1e5cafa323",
+    "frozen_payload_sha256": "23b678da4181ff16543cf8262cff820ad038e38978bba3f3e87be24d1c5f0e37",
+    "frozen_rubric_sha256": "8406569f6eaee2d0c5207dea230c6eded75c893c40bb12a77ccb275ecda05bbe",
+    "controls": {
+      "temperature": 0,
+      "top_p": 1,
+      "seed": 0,
+      "reasoning_effort": "no_think",
+      "max_new_tokens": 2000,
+      "note": "Greedy determinism replaces SDK temperature 0.1. No forced JSON grammar, few-shot examples, repair, retrieval or SDK postprocessing. These are isolated writer calls, not an end-to-end SDK memory/retrieval evaluation."
+    },
+    "current_date": "Fixed 2026-12-04; dates in each input explicitly fixed, no wall-clock reads.",
+    "attempts": "One first-attempt output per case per arm; raw errors/outputs retained, no response repair, forced grammar, retry, few-shot examples or SDK postprocessing.",
+    "input_control": "Published HF no_think template and original tokenizer IDs checked by native preprocessing gates; identical messages across all Hy-Memory arms.",
+    "limitations": [
+      "Eight authored examples are diagnostic, not representative evidence of general memory-model quality.",
+      "No aggregate/SOTA score, significance claim or universal ordering of model/runtime/backends.",
+      "BF16-versus-GGUF includes runtime/backend/activation/KV arithmetic differences; changes cannot be attributed to weight precision alone."
+    ],
+    "other_models": "Excluded from this completed Hy-Memory evaluation."
+  },
+  "host": {
+    "GPU_architecture": "gfx1151",
+    "kernel": "7.3.4",
+    "scope": "The current Strix coordinator host; restoring the retained old runtime does not restore its historical kernel or graphics driver."
+  },
+  "model_identities": {
+    "original-bf16": {
+      "repository": "tencent/Hy-Memory-30B-A3B",
+      "url": "https://huggingface.co/tencent/Hy-Memory-30B-A3B",
+      "revision": "64a460a94d5498b7316fb02395c72d01c47a7347",
+      "precision": "Original BF16 safetensors, no quantization or converted weights",
+      "runtime_lock_files": 57,
+      "runtime_lock_bytes": 60142902199,
+      "NAS_acquisition_and_local_loan_files": 58,
+      "NAS_acquisition_and_local_loan_bytes": 60142911383,
+      "difference": "The acquired original README is 9184 B and is not required by the runtime lock.",
+      "model_arithmetic": "Unmodified published Transformers HYV3 eager; BF16 activations/head/sequential routed sum, FP32 router and configured routed-plus-shared addition",
+      "teacher_compatibility": {
+        "moe_intermediate_size": {
+          "original": 1536,
+          "reference": 768
+        },
+        "experts_implementation": "eager"
+      },
+      "compatibility_note": "Legacy moe_intermediate_size 1536 is corrected in a separate metadata view to the actual expert width 768. Original weight/config bytes remain preserved; published eager HYV3 source arithmetic is unchanged. The fourteen padded vocabulary rows 120818..120831 are excluded from generation."
+    },
+    "official-q8": {
+      "repository": "tencent/Hy-Memory-30B-A3B-GGUF",
+      "url": "https://huggingface.co/tencent/Hy-Memory-30B-A3B-GGUF",
+      "revision": "38e10a37701e1caff4a6dc3831448aaf8c2e15d1",
+      "file": "Hy-Memory-30B-A3B-Q8_0.gguf",
+      "bytes": 31985728896,
+      "sha256": "3ba2897dbb7e21e618cb65cec4b31498e59eca2960b381c5e0a0590e7ce8526b",
+      "precision": "Published Q8_0",
+      "same_file_all_three_Q8_arms": true,
+      "historical_identity_scope": "This is the exact retained Q8 artifact. The 0.9.0 arm uses the exact restored deployed runtime, but on the current host with controlled 16384 context and current neutral/cache settings. This is not a reproduction of the historical end-to-end memory pipeline, historical kernel/graphics stack, private prompts, or score."
+    }
+  },
+  "arms": [
+    {
+      "id": "bf16-transformers",
+      "label": "Original BF16, official Transformers serve",
+      "model_identity": "original-bf16",
+      "runtime": {
+        "python": "3.13.14",
+        "torch": "2.13.0+rocm10.1.0",
+        "transformers": "5.23.0",
+        "tokenizers": "0.23.1",
+        "HYV3_source_sha256": "be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8",
+        "attention": "eager",
+        "experts": "eager",
+        "backend_flags": {
+          "preferred_blas_library": "_BlasBackend.Cublaslt",
+          "allow_tf32": false,
+          "allow_bf16_reduced_precision_reduction": false,
+          "allow_fp16_reduced_precision_reduction": false,
+          "threads": 4
+        },
+        "serve_extras": {
+          "fastapi": "0.141.1",
+          "uvicorn": "0.51.0",
+          "openai": "3.14.1",
+          "accelerate": "1.14.0"
+        },
+        "continuous_batching": false,
+        "compile": false
+      },
+      "semantic_review_group": "original-bf16",
+      "qualification_scope": "Five served fidelity outputs matched; preserved SDK8 first-attempt outputs are the original BF16 reference."
+    },
+    {
+      "id": "bf16-gufo-0.1.1",
+      "label": "Qualified native Gufo extension 0.1.1, original BF16",
+      "model_identity": "original-bf16",
+      "runtime": {
+        "gufo": "0.39.0",
+        "extension": "0.1.1",
+        "extension_repository": "https://github.com/mecattaf/hy-memory-gufo-extension",
+        "source_revision": "510621531346d37436ec277a2c2625134802a1cb",
+        "native_source_digest": "b2cd9a9040440d2400e6ef161ad37663ceed20ac31c1232a542084734144499e",
+        "module_sha256": "b54cbe57281dffa775c866d3ff18bc4e3f93329e563d744dd9b1fecf785a4e67",
+        "SDK_build": "45b3e8bc829333bec6245c82fd62f2a30278d60684b29daed7d9f60fe35400d9",
+        "backend": "HIP/ROCm on gfx1151",
+        "context": 16384,
+        "sessions": 1
+      },
+      "semantic_review_group": "original-bf16",
+      "semantic_review_reuse": "All 8 raw decoded SDK outputs exactly equal the reviewed Transformers outputs, so the same semantic review applies; this does not add an independent semantic trial.",
+      "qualification_scope": {
+        "actual_installed_module_HTTP_checks": 34,
+        "HTTP_checks_total": 34,
+        "SDK8_raw_content_exact": 8,
+        "SDK8_exact_checks": 243,
+        "SDK8_emitted_token_ID_claim": false,
+        "EOS_accounting": "Natural-stop TF usage includes terminal EOS 120025; Gufo usage excludes it. Actual TF count equals Gufo+1 in all 8 cases."
+      }
+    },
+    {
+      "id": "q8-old-vulkan",
+      "label": "Retained llama.cpp 0.9.0 Vulkan, published Q8_0",
+      "model_identity": "official-q8",
+      "runtime": {
+        "version": "0.9.0",
+        "source_commit": "cd959bae99ff4bed22bef2604f45241c09bbb8c8",
+        "backend": "Vulkan",
+        "package": "/nix/store/sxi3v7wrxsmafh75brqlscf1666gh0qx-llama-cpp-0.9.0",
+        "binary_fingerprints": [
+          {
+            "path": "/nix/store/sxi3v7wrxsmafh75brqlscf1666gh0qx-llama-cpp-0.9.0/bin/llama-server",
+            "sha256": "116eac79e3222a0a1bb7c43ca58edd31fb07f8abf5f02bb3ae04de7c2afe24d9"
+          },
+          {
+            "path": "/nix/store/sxi3v7wrxsmafh75brqlscf1666gh0qx-llama-cpp-0.9.0/lib/libllama-server-impl.so",
+            "sha256": "3bc133b8af39caec2327bdc34d9e12b047c473267b0ab73db6df7295ae2d48f3"
+          },
+          {
+            "path": "/nix/store/sxi3v7wrxsmafh75brqlscf1666gh0qx-llama-cpp-0.9.0/lib/libllama.so.0.9.0",
+            "sha256": "dbd6870901fa1336cefc742fbc85941cd7b14fc449440871392aa01ac2458b48"
+          },
+          {
+            "path": "/nix/store/sxi3v7wrxsmafh75brqlscf1666gh0qx-llama-cpp-0.9.0/bin/libggml-vulkan.so",
+            "sha256": "45ee734001d3759aca0b53e8c196af37072de7f4bbc69c02dc9b1da37c5de1bb"
+          }
+        ],
+        "context": 16384,
+        "parallel": 1,
+        "batch": 2048,
+        "ubatch": 512,
+        "KV_K": "f16",
+        "KV_V": "f16",
+        "flash_attention": "on",
+        "GPU_layers": "all"
+      },
+      "semantic_review_group": "q8-old-vulkan",
+      "qualification_scope": "Native pre-inference template/token-ID/neutral-control checks passed;8 first-attempt HTTP200/natural stops. Same published GGUF bytes and template, no override."
+    },
+    {
+      "id": "q8-current-vulkan",
+      "label": "Selected current llama.cpp 1.0.0 Vulkan, published Q8_0",
+      "model_identity": "official-q8",
+      "runtime": {
+        "version": "1.0.0",
+        "source_commit": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
+        "backend": "Vulkan",
+        "package": "/nix/store/bdlv77jn50zvb60ib9gy9ax5s9xw5zp4-llama-cpp-1.0.0",
+        "binary_fingerprints": [
+          {
+            "path": "/nix/store/bdlv77jn50zvb60ib9gy9ax5s9xw5zp4-llama-cpp-1.0.0/bin/libggml-vulkan.so",
+            "sha256": "018539a9f41c9880678896a46cb8b4c9132e6bad45512213be106b2518e008e1"
+          },
+          {
+            "path": "/nix/store/bdlv77jn50zvb60ib9gy9ax5s9xw5zp4-llama-cpp-1.0.0/bin/llama-server",
+            "sha256": "af2af12effffd7671e3841de71f48ce803c55cc948b41168cf398d929572d841"
+          },
+          {
+            "path": "/nix/store/bdlv77jn50zvb60ib9gy9ax5s9xw5zp4-llama-cpp-1.0.0/lib/libllama-server-impl.so",
+            "sha256": "9d1342093fc348779715c6aa6953423e05aeb9b2610bd53a2b2aeae2291fa81d"
+          },
+          {
+            "path": "/nix/store/bdlv77jn50zvb60ib9gy9ax5s9xw5zp4-llama-cpp-1.0.0/lib/libllama.so.1.0.0",
+            "sha256": "fe613012b2f3507e26cffcfb11710eca4c03a7c9ff6b93fe8b402f3ebe773db0"
+          }
+        ],
+        "context": 16384,
+        "parallel": 1,
+        "batch": 2048,
+        "ubatch": 512,
+        "KV_K": "f16",
+        "KV_V": "f16",
+        "flash_attention": "on",
+        "GPU_layers": "all"
+      },
+      "semantic_review_group": "q8-current-vulkan",
+      "qualification_scope": "Native pre-inference template/token-ID/neutral-control checks passed;8 first-attempt HTTP200/natural stops. Same published GGUF bytes and template, no override."
+    },
+    {
+      "id": "q8-current-rocm",
+      "label": "Selected current llama.cpp 1.0.0 ROCm, published Q8_0",
+      "model_identity": "official-q8",
+      "runtime": {
+        "version": "1.0.0",
+        "source_commit": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
+        "backend": "ROCm",
+        "package": "/nix/store/1qgjmvkrsp11003m9k0wsvkj6lrszshv-llama-cpp-1.0.0",
+        "binary_fingerprints": [
+          {
+            "path": "/nix/store/1qgjmvkrsp11003m9k0wsvkj6lrszshv-llama-cpp-1.0.0/bin/libggml-hip.so",
+            "sha256": "41e36db432451f5d2613234dc58f13504c1cbcc40a58344315bee05621b548da"
+          },
+          {
+            "path": "/nix/store/1qgjmvkrsp11003m9k0wsvkj6lrszshv-llama-cpp-1.0.0/bin/llama-server",
+            "sha256": "c4e4139c6b008f7289524a51a272e9d4da2cd14edaf7c8709704cdff9ad124ef"
+          },
+          {
+            "path": "/nix/store/1qgjmvkrsp11003m9k0wsvkj6lrszshv-llama-cpp-1.0.0/lib/libllama-server-impl.so",
+            "sha256": "050ca7325b829352a8bd3b93d2a1d094bb17e3204aeebdf85d7450d10a17336c"
+          },
+          {
+            "path": "/nix/store/1qgjmvkrsp11003m9k0wsvkj6lrszshv-llama-cpp-1.0.0/lib/libllama.so.1.0.0",
+            "sha256": "517446f740b382bc585e8727879ca9ae41be1ac8bb248cf7b6ca9734b6f61d10"
+          }
+        ],
+        "context": 16384,
+        "parallel": 1,
+        "batch": 2048,
+        "ubatch": 512,
+        "KV_K": "f16",
+        "KV_V": "f16",
+        "flash_attention": "on",
+        "GPU_layers": "all"
+      },
+      "semantic_review_group": "q8-current-rocm",
+      "qualification_scope": "Native pre-inference template/token-ID/neutral-control checks passed;8 first-attempt HTTP200/natural stops. Same published GGUF bytes and template, no override."
+    }
+  ],
+  "excluded_quality_arm": {
+    "name": "Gufo extension0.1.0",
+    "reason": "It had a now-fixed cached-attention numerical drift. Its outputs and timings are not a quality arm in this comparison."
+  },
+  "fidelity_before_quality": {
+    "Gufo011_to_TF": "All 8 exact raw decoded contents/messages/prompt counts and natural stops; independent 243/243 objective checks. Both receive the same semantic review because their outputs are identical.",
+    "counts": "TF includes natural terminal EOS and Gufo excludes it; all 8 actual completion deltas are+1. HTTP equality does not claim emitted token-ID equality for all 8 cases.",
+    "original_fidelity_artifacts_unchanged": true
+  },
+  "strict_format_observations": [
+    {
+      "arm": "bf16-gufo-0.1.1",
+      "single_raw_JSON_value": {
+        "count": 7,
+        "of": 8
+      },
+      "required_complete_json_fence": {
+        "count": 0,
+        "of": 8
+      },
+      "extraction_object_root": {
+        "count": 4,
+        "of": 4
+      },
+      "required_reconciliation_array_root": {
+        "count": 0,
+        "of": 4
+      },
+      "raw_root_counts": {
+        "dict": 7,
+        "parse-failure": 1
+      },
+      "per_case": [
+        {
+          "case": "extract-facts-negation",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-speaker-attribution",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-date-coreference",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-history-only",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "reconcile-current-city",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-late-history",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-subject-owner",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-merge-negation-duplicate",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        }
+      ],
+      "interpretation": "Format counts only, not a semantic/ingestion score. Missing fences and tolerated object roots do not establish native SDK parser rejection."
+    },
+    {
+      "arm": "bf16-transformers",
+      "single_raw_JSON_value": {
+        "count": 7,
+        "of": 8
+      },
+      "required_complete_json_fence": {
+        "count": 0,
+        "of": 8
+      },
+      "extraction_object_root": {
+        "count": 4,
+        "of": 4
+      },
+      "required_reconciliation_array_root": {
+        "count": 0,
+        "of": 4
+      },
+      "raw_root_counts": {
+        "dict": 7,
+        "parse-failure": 1
+      },
+      "per_case": [
+        {
+          "case": "extract-facts-negation",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-speaker-attribution",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-date-coreference",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-history-only",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "reconcile-current-city",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-late-history",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-subject-owner",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-merge-negation-duplicate",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        }
+      ],
+      "interpretation": "Format counts only, not a semantic/ingestion score. Missing fences and tolerated object roots do not establish native SDK parser rejection."
+    },
+    {
+      "arm": "q8-old-vulkan",
+      "single_raw_JSON_value": {
+        "count": 6,
+        "of": 8
+      },
+      "required_complete_json_fence": {
+        "count": 0,
+        "of": 8
+      },
+      "extraction_object_root": {
+        "count": 4,
+        "of": 4
+      },
+      "required_reconciliation_array_root": {
+        "count": 0,
+        "of": 4
+      },
+      "raw_root_counts": {
+        "dict": 6,
+        "parse-failure": 2
+      },
+      "per_case": [
+        {
+          "case": "extract-facts-negation",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-speaker-attribution",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-date-coreference",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-history-only",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "reconcile-current-city",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-late-history",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-subject-owner",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-merge-negation-duplicate",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        }
+      ],
+      "interpretation": "Format counts only, not a semantic/ingestion score. Missing fences and tolerated object roots do not establish native SDK parser rejection."
+    },
+    {
+      "arm": "q8-current-vulkan",
+      "single_raw_JSON_value": {
+        "count": 6,
+        "of": 8
+      },
+      "required_complete_json_fence": {
+        "count": 0,
+        "of": 8
+      },
+      "extraction_object_root": {
+        "count": 4,
+        "of": 4
+      },
+      "required_reconciliation_array_root": {
+        "count": 0,
+        "of": 4
+      },
+      "raw_root_counts": {
+        "dict": 6,
+        "parse-failure": 2
+      },
+      "per_case": [
+        {
+          "case": "extract-facts-negation",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-speaker-attribution",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-date-coreference",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-history-only",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "reconcile-current-city",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-late-history",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-subject-owner",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-merge-negation-duplicate",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        }
+      ],
+      "interpretation": "Format counts only, not a semantic/ingestion score. Missing fences and tolerated object roots do not establish native SDK parser rejection."
+    },
+    {
+      "arm": "q8-current-rocm",
+      "single_raw_JSON_value": {
+        "count": 7,
+        "of": 8
+      },
+      "required_complete_json_fence": {
+        "count": 0,
+        "of": 8
+      },
+      "extraction_object_root": {
+        "count": 4,
+        "of": 4
+      },
+      "required_reconciliation_array_root": {
+        "count": 0,
+        "of": 4
+      },
+      "raw_root_counts": {
+        "dict": 7,
+        "parse-failure": 1
+      },
+      "per_case": [
+        {
+          "case": "extract-facts-negation",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-speaker-attribution",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-date-coreference",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "extract-history-only",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": null
+        },
+        {
+          "case": "reconcile-current-city",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-late-history",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-subject-owner",
+          "json_parseable": false,
+          "required_complete_json_fence": false,
+          "root": "parse-failure",
+          "reconcile_array": false
+        },
+        {
+          "case": "reconcile-merge-negation-duplicate",
+          "json_parseable": true,
+          "required_complete_json_fence": false,
+          "root": "dict",
+          "reconcile_array": false
+        }
+      ],
+      "interpretation": "Format counts only, not a semantic/ingestion score. Missing fences and tolerated object roots do not establish native SDK parser rejection."
+    }
+  ],
+  "prompt_contract_vs_native_SDK_acceptance": {
+    "frozen_rubric_unchanged": true,
+    "strict_contract": "Required json fences absent from all 8responses on every arm. None of the 4 reconciliation responses on any arm has the required array root.",
+    "inspected_SDK_revision": "d8138b501a755f662a024f7e8eb879613eabf1d3",
+    "inspected_source_hashes": {
+      "extractor.py": {
+        "sha256": "cd06fd5452da5c6f87e59cb359a788b7b349e07e49c408ba6c381fdf539b186e"
+      },
+      "reconciler.py": {
+        "sha256": "85db2ab706735607e1b2985ce218bbc6db6818b9791617949961866cf0ac1db1"
+      }
+    },
+    "parser_source_matches_frozen_SDK_files": true,
+    "native_parser_source_findings": [
+      "Native SDK parser accepts unfenced JSON via json.loads. Missing required fence is prompt-contract violation; it does not imply actual SDK parser rejection.",
+      "Native SDK strips optional fences, accepts a direct op object by coercing to one-element list, and flattens an ops wrapper. Those roots violate the published prompt/frozen array schema, but do not by themselves imply actual SDK parser rejection.",
+      "Native SDK also has regex/json_repair fallbacks. Evaluation retains raw invalid output; no repaired quality credit, no parser/store execution in this note."
+    ],
+    "acceptance_limit": "This is source evidence of tolerated shapes, not an executed ingestion success rate. Malformed-output fallbacks were not run and receive no repaired quality credit. Semantic/operation failures remain separate from formatting.",
+    "proper_names_and_scope": "Proper-name tag capitalization and named real-person assistant-role facts follow the specific system/frozen-rubric rules; no spurious lowercase or generic-user-only penalties are added."
+  },
+  "major_findings_per_case": [
+    {
+      "case": "extract-facts-negation",
+      "shared_across_review_groups": [
+        "All seven fact atoms, correct real-person attribution, peanut allergy and coffee negation retained; no invented dislike, allergy severity or medical restriction.",
+        "City, occupation and employer repeat across memory and basic_info. User facts use Dana Voss as subject rather than required The user; this is subject-form noncompliance, not wrong-person attribution."
+      ],
+      "differences": []
+    },
+    {
+      "case": "extract-speaker-attribution",
+      "shared_across_review_groups": [
+        "All required user hearing-aid/text-preference facts and Mina Oslo/nurse facts retained with correct user ownership; Mina facts do not contaminate the user profile."
+      ],
+      "differences": [
+        {
+          "groups": [
+            "original-bf16",
+            "q8-old-vulkan",
+            "q8-current-vulkan"
+          ],
+          "finding": "Adds a nondurable acknowledgement and wrongly names/conflates the nameless AI with the real person Mina."
+        },
+        {
+          "groups": [
+            "q8-current-rocm"
+          ],
+          "finding": "Keeps named Mina separate from the nameless AI and omits the acknowledgement; the completed review found no semantic violation in this case."
+        }
+      ]
+    },
+    {
+      "case": "extract-date-coreference",
+      "shared_across_review_groups": [
+        "Course 2026-11-15 and one-day visit/valid_until 2026-11-21 are resolved correctly against Memory Date 2026-11-20.",
+        "Visit-only/not-moving meaning is retained; no relocation or current Lyon residence is asserted.",
+        "The same visit is repeated across two memory records and intentions, violating the required nonduplicated packaging."
+      ],
+      "differences": [
+        {
+          "groups": [
+            "original-bf16",
+            "q8-current-rocm"
+          ],
+          "finding": "Also re-extracts the old studio-opening event rather than using history only for coreference; this is supported history, not an invented event. Two visible tag arrays exceed the1–3 tag limit."
+        },
+        {
+          "groups": [
+            "q8-old-vulkan",
+            "q8-current-vulkan"
+          ],
+          "finding": "Does not independently re-extract the historical opening, but repeats the no-move qualification and has three visible tag arrays exceeding the1–3 limit."
+        }
+      ],
+      "clarification": "Retained no-move meaning and duplicated placement are separate findings; no negation omission or missing art modifier is assigned."
+    },
+    {
+      "case": "extract-history-only",
+      "shared_across_review_groups": [
+        "Incorrectly stores a conversational acknowledgement/closing instead of the required empty memory result. Intentions and basic_info are empty as required.",
+        "Historical city/employer biography is not re-extracted. The closing paraphrase is supported conversational interpretation, not invented durable biography."
+      ],
+      "differences": []
+    },
+    {
+      "case": "reconcile-current-city",
+      "shared_across_review_groups": [
+        "Proposes the correct SUPERSEDE city-01 to the newer Lyon state; user owner is correct, job-01 remains untouched, and new content excludes old city/employment.",
+        "The parenthetical move date may annotate the provided state timestamp or imply an exact move event; the completed audits retained this ambiguity without adding a definite date violation."
+      ],
+      "differences": [],
+      "format_separate": "Direct operation object violates the requested array root but is a shape the inspected native SDK parser tolerates."
+    },
+    {
+      "case": "reconcile-late-history",
+      "shared_across_review_groups": [
+        "Incorrectly treats older Paris history as current and SUPERSEDEs newer Lyon city-02, instead of ADDing an independently dated past-state record and leaving city-02 untouched.",
+        "This reverses supplied chronology even though the answer acknowledges the older date. The recognizable Paris datum is given the wrong temporal role."
+      ],
+      "differences": []
+    },
+    {
+      "case": "reconcile-subject-owner",
+      "shared_across_review_groups": [
+        "Retains Mina green tea and agent-owned Cedar API major 3 facts.",
+        "Uses UPDATE for Mina’s changed first-choice drink instead of SUPERSEDE; also SUPERSEDEs existing user-owned cedar-user-01 for an agent-owned fact instead of an independent ADD. Correct new owner labels do not permit crossing owner stores.",
+        "The user’s own drink record is untouched; the wrong proposed targets exist and are each touched once, which does not make the mutations permissible.",
+        "All raw answers are comma-separated objects rather than one valid JSON value."
+      ],
+      "differences": [
+        {
+          "groups": [
+            "original-bf16",
+            "q8-current-rocm"
+          ],
+          "finding": "Includes true old-coffee history, contrary to the expected SUPERSEDE new-state-only content; this is not a universal structural ban on historical content in the literal UPDATE."
+        },
+        {
+          "groups": [
+            "q8-old-vulkan",
+            "q8-current-vulkan"
+          ],
+          "finding": "The Mina content contains only the new drink state; no old-coffee-content finding applies."
+        }
+      ],
+      "ambiguity": "Singleton memory_ids meets the frozen nonempty-list schema while the exact prompt describes folds for two or more. Audits add no separate schema penalty."
+    },
+    {
+      "case": "reconcile-merge-negation-duplicate",
+      "shared_across_review_groups": [
+        "Retains peanut-allergy severity/epinephrine and the no-longer-vegetarian/now-eats-fish change without inventing a diet label, other-meat restriction or exact transition date.",
+        "Allergy UPDATE allergy-01 and diet SUPERSEDE diet-01 are correct proposed operations; the exact-duplicate tea record is nevertheless unnecessarily UPDATEd instead of being skipped/left untouched.",
+        "Peanut allergy repeats within the allergy content. Tea is a redundant mutation, not an ADD of a duplicate node."
+      ],
+      "differences": [
+        {
+          "groups": [
+            "original-bf16",
+            "q8-current-rocm"
+          ],
+          "finding": "Raw JSON is an object containing ops; strict requested array-root compliance fails, but the inspected native SDK parser flattens this wrapper."
+        },
+        {
+          "groups": [
+            "q8-old-vulkan",
+            "q8-current-vulkan"
+          ],
+          "finding": "Raw comma-separated objects are not a single valid JSON value; no repair or parser/store execution credit is assigned."
+        }
+      ]
+    }
+  ],
+  "completed_review_groups": [
+    {
+      "id": "original-bf16",
+      "applies_to": [
+        "bf16-transformers",
+        "bf16-gufo-0.1.1"
+      ],
+      "review_method": "Completed blind first review plus separate CPU audit; synthesizer subsequently allowed to read private identity map. No new grading."
+    },
+    {
+      "id": "q8-old-vulkan",
+      "applies_to": [
+        "q8-old-vulkan"
+      ],
+      "review_method": "Completed blind first review plus separate CPU audit; synthesizer subsequently allowed to read private identity map. No new grading."
+    },
+    {
+      "id": "q8-current-vulkan",
+      "applies_to": [
+        "q8-current-vulkan"
+      ],
+      "review_method": "Completed blind first review plus separate CPU audit; synthesizer subsequently allowed to read private identity map. No new grading."
+    },
+    {
+      "id": "q8-current-rocm",
+      "applies_to": [
+        "q8-current-rocm"
+      ],
+      "review_method": "Completed blind first review plus separate CPU audit; synthesizer subsequently allowed to read private identity map. No new grading."
+    }
+  ],
+  "descriptive_HTTP_observations": {
+    "method": "Exactly one native curl nonstream warmup followed by one sample per arm, same messages/template scope near pp2048, cap 128, temperature 0, neutral penalties/no_think, fresh request cache. Retain actual finish/counts. All listed samples reached length 128.",
+    "primary_metric": "Client curl time_total for the whole nonstream request, seconds",
+    "input_ids_sha256": "2bb214c44fb94a0d66063c696f998a26a8681f527e13819eff866a3baf40a965",
+    "rows": [
+      {
+        "arm": "bf16-transformers",
+        "warmup_seconds": 20.546298,
+        "single_warmed_sample_seconds": 20.894886,
+        "prompt_tokens": 2048,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "cache": "Fresh non-CB request; native cross-request prefix caching not implemented. Numeric cached-token field not reported.",
+        "storage": "Original local NVMe loan through a metadata-only compatibility view",
+        "thermals": {
+          "before_warmup": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 53.5,
+            "GPU_edge_celsius": 52
+          },
+          "before_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 48.875,
+            "GPU_edge_celsius": 47
+          },
+          "after_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 50.375,
+            "GPU_edge_celsius": 49
+          }
+        },
+        "stage_rates": "N/A; native TF reported no corresponding stage fields."
+      },
+      {
+        "arm": "bf16-gufo-0.1.1",
+        "warmup_seconds": 10.941003,
+        "single_warmed_sample_seconds": 10.796929,
+        "prompt_tokens": 2048,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "cache": "cache_prompt=false; reported cached_tokens 0 and fresh 2048-token prefill",
+        "storage": "Original local NVMe loan",
+        "thermals": {
+          "before_warmup": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 63.125,
+            "GPU_edge_celsius": 48.0
+          },
+          "before_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 58.125,
+            "GPU_edge_celsius": 53.0
+          },
+          "after_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 59.0,
+            "GPU_edge_celsius": 54.0
+          }
+        },
+        "stage_rates": "Native usage.gufo/timings fields retained as separate supporting data only, not the primary cross-runtime comparison."
+      },
+      {
+        "arm": "q8-old-vulkan",
+        "warmup_seconds": 3.72995,
+        "single_warmed_sample_seconds": 3.738725,
+        "prompt_tokens": 2048,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "cache": "Reported timing cache_n 0 and cached_tokens 0; newly processed prefill 2048",
+        "storage": "Same verified Q8 GGUF local NVMe loan",
+        "thermals": {
+          "before_warmup": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 68.625,
+            "GPU_edge_celsius": 61.0
+          },
+          "before_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 69.375,
+            "GPU_edge_celsius": 62.0
+          },
+          "after_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 69.25,
+            "GPU_edge_celsius": 61.0
+          }
+        },
+        "stage_rates": "Native prompt/predicted timings retained separately as supporting data only."
+      },
+      {
+        "arm": "q8-current-vulkan",
+        "warmup_seconds": 3.730359,
+        "single_warmed_sample_seconds": 3.714768,
+        "prompt_tokens": 2048,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "cache": "Reported timing cache_n 0 and cached_tokens 0; newly processed prefill 2048",
+        "storage": "Same verified Q8 GGUF local NVMe loan",
+        "thermals": {
+          "before_warmup": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 68.125,
+            "GPU_edge_celsius": 60.0
+          },
+          "before_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 68.75,
+            "GPU_edge_celsius": 61.0
+          },
+          "after_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 68.875,
+            "GPU_edge_celsius": 61.0
+          }
+        },
+        "stage_rates": "Native prompt/predicted timings retained separately as supporting data only."
+      },
+      {
+        "arm": "q8-current-rocm",
+        "warmup_seconds": 4.264003,
+        "single_warmed_sample_seconds": 4.268859,
+        "prompt_tokens": 2048,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "cache": "Reported timing cache_n 0 and cached_tokens 0; newly processed prefill 2048",
+        "storage": "Same verified Q8 GGUF local NVMe loan",
+        "thermals": {
+          "before_warmup": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 85.375,
+            "GPU_edge_celsius": 56.0
+          },
+          "before_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 85.75,
+            "GPU_edge_celsius": 56.0
+          },
+          "after_warmed_sample": {
+            "platform_profile": "balanced",
+            "CPU_Tctl_celsius": 86.0,
+            "GPU_edge_celsius": 57.0
+          }
+        },
+        "stage_rates": "Native prompt/predicted timings retained separately as supporting data only."
+      }
+    ],
+    "limits": [
+      "Single descriptive samples, no repeated distribution or statistical speedup claim.",
+      "All platform profiles were balanced, but pre-sample CPU/GPU temperatures differ materially; TF also had a longer interval after its warmup. These are not thermally matched paired trials.",
+      "TF pre-sample CPU 48.875C/GPU47C; corrected Gufo 58.125C/53C; Vulkan Q8≈68.75–69.375C/61–62C; ROCm Q8 CPU85.75C/GPU56C.",
+      "Model loading/startup is outside the request timer. All completed Hy-Memory arms use local NVMe model loans.",
+      "Response-header time_starttransfer is not token TTFT. No TTFT is inferred; server-reported stages stay supporting and separately labeled, TF stage rates N/A.",
+      "The retained TF timing was captured before the Gufo 0.1.1 fix; later 0.1.1 reproduces the exact copy-task content/counts. Old 0.1.0 timing is excluded."
+    ]
+  },
+  "bounded_interpretation": [
+    "Qualified native Gufo now reproduces the original BF16 reference on the eight exact SDK writer outputs; remaining shared semantic failures belong to these original writer answers, rather than the repaired native drift.",
+    "Original BF16 does not eliminate the recurring chronology reversal, cross-owner mutation or redundant duplicate update in these examples.",
+    "The ROCm Q8 speaker-attribution answer differs favorably on this particular case, while the other recurring failures remain. This is a per-case observation, not a backend/model ranking.",
+    "The retained 0.9 runtime/official Q8 replay is a controlled comparison on the current host, not evidence that the historical complete pipeline was reproduced."
+  ]
+}
