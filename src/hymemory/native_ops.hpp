@@ -4,8 +4,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
+#include <string_view>
 
 namespace hymemory::native {
 
@@ -18,6 +20,10 @@ public:
   DeviceBuffer& operator=(const DeviceBuffer&) = delete;
   DeviceBuffer(DeviceBuffer&& other) noexcept;
   DeviceBuffer& operator=(DeviceBuffer&& other) noexcept;
+  // Previous users must be complete before growth. Contents are not retained.
+  // Release the old allocation before replacing it, so live device storage
+  // never exceeds the bound represented by size(). Failed growth leaves an
+  // empty, reusable buffer.
   void Resize(std::size_t bytes);
   void Upload(std::span<const std::byte> bytes);
   void* data() noexcept { return data_; }
@@ -69,11 +75,13 @@ public:
   void LinearFloat(const float* input, const float* weight, float* output,
                    std::size_t rows, std::size_t output_width,
                    std::size_t input_width, hipStream_t stream);
-  void Attention(const void* query, const void* key, const void* value,
-                 void* output, std::size_t queries, std::size_t keys,
-                 std::size_t query_heads, std::size_t key_heads,
-                 std::size_t head_dim, float scale, bool causal,
-                 std::size_t start_position, hipStream_t stream);
+  void Attention(
+      const void* query, const void* key, const void* value, void* output,
+      std::size_t queries, std::size_t keys, std::size_t query_heads,
+      std::size_t key_heads, std::size_t head_dim, float scale, bool causal,
+      std::size_t start_position, hipStream_t stream,
+      const std::function<void(std::string_view, const void*, std::size_t,
+                               std::size_t)>& observer = {});
   std::size_t ScratchBytes() const noexcept;
   static std::size_t ScratchBytesForAttention(std::size_t max_queries,
                                               std::size_t max_keys,

@@ -279,7 +279,13 @@ TextOutput TextDecoder::Forward(
     s.blas.Attention(t.query.data(), cache.layers[i].key, cache.layers[i].value,
                      t.attention.data(), rows, start + rows, c.query_heads,
                      c.key_heads, c.head_dim,
-                     1.F / std::sqrt(float(c.head_dim)), true, start, stream);
+                     1.F / std::sqrt(float(c.head_dim)), true, start, stream,
+                     [&](std::string_view stage, const void* values,
+                         std::size_t observed_rows, std::size_t width) {
+                       if (observer)
+                         observer(prefix + "." + std::string(stage), values,
+                                  observed_rows, width);
+                     });
     observe("attention", t.attention.data(), c.query_heads * c.head_dim);
     s.blas.Linear(t.attention.data(), w.attention_output.data(),
                   t.branch.data(), rows, c.hidden, c.query_heads * c.head_dim,

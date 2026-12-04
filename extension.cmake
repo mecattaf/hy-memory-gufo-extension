@@ -12,7 +12,7 @@ gufo_extension_target(
     src/hymemory/tokenizer.cpp
     src/hymemory/session.cpp
     src/hymemory/runner.cpp
-  LINK_LIBRARIES gufo_ext_runtime gufo_ext_hip hip::host roc::hipblaslt
+  LINK_LIBRARIES gufo_ext_runtime gufo_ext_hip hip::host roc::hipblas roc::hipblaslt
 )
 
 gufo_extension_target(

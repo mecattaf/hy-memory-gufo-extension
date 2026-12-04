@@ -110,6 +110,15 @@ layout. Gufo's context setting and measured resource admission bound each
 request. Large-context correctness and throughput are reported only after
 separate tests.
 
+Device scratch buffers keep their lifetime maximum capacity. Growing a buffer
+releases its old HIP allocation before requesting a replacement, so admission
+does not miss a transient old-plus-new attention allocation. For the pinned
+CLR 10.1 runtime, the documented `hipFree` call already synchronizes device
+work; no extra synchronization service or retry loop is needed. A failed
+replacement leaves an empty buffer and propagates the allocation failure.
+Nonthrowing cleanup reports HIP/hipBLAS failures through Gufo's public cleanup
+helper. These source-level contracts need the final frozen-artifact tests.
+
 FastFlowLM's 16k context and HRX 1,024-token prefill chunks belong to its NPU
 implementation. The HRX cap avoids an NPU dispatch timeout; it is not copied
 as a model limitation or a GPU requirement.

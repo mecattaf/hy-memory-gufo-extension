@@ -25,7 +25,7 @@
         export GUFO_EXTENSIONS_DIR=$out
         ${engine}/bin/gufo extension install ${self} --yes
         rm -f "$out/.lock"
-        ${engine}/bin/gufo extension list
+        ${engine}/bin/gufo diagnose --section extensions
       '';
       package = pkgs.runCommand "gufo-hymemory-0.39.0" {
         nativeBuildInputs = [ pkgs.makeWrapper ];

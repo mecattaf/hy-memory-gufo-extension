@@ -124,11 +124,37 @@ int main(int argc, char** argv) {
         return;
       auto item = j::Value::object();
       item["name"] = name;
-      item["rows"] = static_cast<unsigned long long>(rows);
-      item["width"] = static_cast<unsigned long long>(width);
       item["dtype"] = "BF16";
       item["file"] = name + ".bf16";
-      Dump(directory / (name + ".bf16"), data, rows * width, 2, nullptr);
+      if (name.ends_with(".attention.scores") ||
+          name.ends_with(".attention.probabilities")) {
+        const auto key_rows = width / config.query_heads;
+        std::vector<std::uint16_t> token_major(rows * width),
+            head_major(rows * width);
+        n::Check(hipMemcpy(token_major.data(), data, token_major.size() * 2,
+                           hipMemcpyDeviceToHost),
+                 "read attention diagnostic");
+        for (std::size_t row = 0; row < rows; ++row)
+          for (std::size_t head = 0; head < config.query_heads; ++head)
+            for (std::size_t key = 0; key < key_rows; ++key)
+              head_major[(head * rows + row) * key_rows + key] =
+                  token_major[(row * config.query_heads + head) * key_rows +
+                              key];
+        std::ofstream file(directory / (name + ".bf16"), std::ios::binary);
+        file.write(reinterpret_cast<const char*>(head_major.data()),
+                   static_cast<std::streamsize>(head_major.size() * 2));
+        if (!file)
+          throw std::runtime_error("cannot write attention diagnostic");
+        item["rows"] =
+            static_cast<unsigned long long>(rows * config.query_heads);
+        item["width"] = static_cast<unsigned long long>(key_rows);
+        item["layout"] =
+            "head-major H,Q,K; lossless permutation from native Q,H,K";
+      } else {
+        item["rows"] = static_cast<unsigned long long>(rows);
+        item["width"] = static_cast<unsigned long long>(width);
+        Dump(directory / (name + ".bf16"), data, rows * width, 2, nullptr);
+      }
       stages.push_back(std::move(item));
     };
     const auto result =

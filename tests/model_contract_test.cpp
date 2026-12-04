@@ -1,4 +1,10 @@
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -12,6 +18,125 @@ struct Mutation {
   std::vector<std::string> path;
   std::string replacement;
 };
+
+void Require(bool condition, const char* message) {
+  if (!condition)
+    throw std::runtime_error(message);
+}
+struct TemporaryDirectory {
+  std::filesystem::path path =
+      std::filesystem::temp_directory_path() /
+      ("hymemory-loader-test-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  TemporaryDirectory() {
+    if (!std::filesystem::create_directory(path))
+      throw std::runtime_error("cannot create private loader fixture");
+  }
+  ~TemporaryDirectory() { std::filesystem::remove_all(path); }
+};
+void WriteJson(const std::filesystem::path& path, const j::Value& value) {
+  std::ofstream output(path, std::ios::binary);
+  output << value.dump();
+  if (!output)
+    throw std::runtime_error("cannot write loader metadata fixture");
+}
+void WriteShard(const std::filesystem::path& path, std::string header,
+                std::span<const unsigned char> payload) {
+  while (header.size() % 8)
+    header.push_back(' ');
+  std::ofstream output(path, std::ios::binary);
+  std::array<char, 8> length{};
+  for (std::size_t i = 0; i < length.size(); ++i)
+    length[i] =
+        static_cast<char>((std::uint64_t(header.size()) >> (8 * i)) & 255U);
+  output.write(length.data(), length.size());
+  output.write(header.data(), header.size());
+  output.write(reinterpret_cast<const char*>(payload.data()), payload.size());
+  if (!output)
+    throw std::runtime_error("cannot write safetensors fixture");
+}
+std::size_t LoaderChecks(const j::Value& config) {
+  TemporaryDirectory temporary;
+  WriteJson(temporary.path / "config.json", config);
+  WriteJson(
+      temporary.path / "model.safetensors.index.json",
+      j::parse(
+          R"({"weight_map":{"a.weight":"first.safetensors","b.weight":"second.safetensors"}})"));
+  const std::array<unsigned char, 4> bf16{0x80, 0x3f, 0x00, 0xc0};
+  const std::array<unsigned char, 4> fp32{0x00, 0x00, 0x80, 0x3f};
+  const std::string first =
+      R"({"a.weight":{"dtype":"BF16","shape":[2],"data_offsets":[0,4]}})";
+  const std::string second =
+      R"({"b.weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})";
+  WriteShard(temporary.path / "first.safetensors", first, bf16);
+  WriteShard(temporary.path / "second.safetensors", second, fp32);
+  {
+    hymemory::ModelFiles files(temporary.path);
+    const auto a = files.Find("a.weight");
+    const auto b = files.Lookup()("b.weight");
+    Require(
+        a.dtype == gufo::safetensors::Dtype::kBF16 &&
+            a.shape == std::vector<std::uint64_t>{2} &&
+            std::equal(
+                a.bytes.begin(), a.bytes.end(), bf16.begin(), bf16.end(),
+                [](std::byte x, unsigned char y) { return x == std::byte(y); }),
+        "BF16 shard payload or layout changed");
+    Require(
+        b.dtype == gufo::safetensors::Dtype::kF32 &&
+            b.shape == std::vector<std::uint64_t>{1} &&
+            std::equal(
+                b.bytes.begin(), b.bytes.end(), fp32.begin(), fp32.end(),
+                [](std::byte x, unsigned char y) { return x == std::byte(y); }),
+        "FP32 shard payload or layout changed");
+    Require(files.Contains("a.weight") && !files.Contains("missing.weight"),
+            "tensor inventory did not match real shard names");
+    bool missing_refused = false;
+    try {
+      (void)files.Find("missing.weight");
+    } catch (const std::invalid_argument&) {
+      missing_refused = true;
+    }
+    Require(missing_refused, "missing tensor lookup was accepted");
+  }
+  std::size_t checks = 4;
+  WriteShard(temporary.path / "second.safetensors", first, bf16);
+  bool duplicate_refused = false;
+  try {
+    hymemory::ModelFiles files(temporary.path);
+  } catch (const std::invalid_argument&) {
+    duplicate_refused = true;
+  }
+  Require(duplicate_refused, "duplicate tensor across shards was accepted");
+  ++checks;
+
+  WriteJson(temporary.path / "model.safetensors.index.json",
+            j::parse(R"({"weight_map":{"escape":"../escape.safetensors"}})"));
+  bool traversal_refused = false;
+  try {
+    hymemory::ModelFiles files(temporary.path);
+  } catch (const std::invalid_argument&) {
+    traversal_refused = true;
+  }
+  Require(traversal_refused, "shard path traversal was accepted");
+  ++checks;
+
+  WriteJson(temporary.path / "model.safetensors.index.json",
+            j::parse(R"({"weight_map":{"a.weight":"first.safetensors"}})"));
+  WriteShard(
+      temporary.path / "first.safetensors",
+      R"({"a.weight":{"dtype":"BF16","shape":[2],"data_offsets":[0,8]}})",
+      bf16);
+  bool extent_refused = false;
+  try {
+    hymemory::ModelFiles files(temporary.path);
+  } catch (const gufo::safetensors::Error&) {
+    extent_refused = true;
+  }
+  Require(extent_refused, "out-of-bounds tensor payload was accepted");
+  ++checks;
+  return checks;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -20,6 +145,7 @@ int main(int argc, char** argv) {
       throw std::invalid_argument("expected original Hy-Memory config fixture");
     const auto original = hymemory::ReadJson(argv[1]);
     hymemory::ValidateConfig(original);
+    const auto loader_checks = LoaderChecks(original);
     const std::vector<Mutation> changes{
         {{"model_type"}, "\"hy_v4_flash\""},
         {{"hidden_act"}, "\"gelu\""},
@@ -95,7 +221,7 @@ int main(int argc, char** argv) {
     ++rejected;
     std::cout << "{\"status\":\"pass\",\"original_profiles\":1,"
                  "\"unsupported_profiles_rejected\":"
-              << rejected << "}\n";
+              << rejected << ",\"loader_checks\":" << loader_checks << "}\n";
     return 0;
   } catch (const std::exception& failure) {
     std::cerr << failure.what() << '\n';

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <gufo/ext/experimental/hip_utils.hpp>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -337,7 +338,7 @@ __global__ void EagerScoresKernel(const Bf16* query, const Bf16* key,
   sum = Reduce(sum, shared);
   if (threadIdx.x == 0)
     scores[row_head * keys + krow] = causal && krow > start + qrow
-                                         ? Round(-INFINITY)
+                                         ? static_cast<Bf16>(0xff7fU)
                                          : Round(Rounded(sum) * scale);
 }
 
@@ -354,24 +355,6 @@ __global__ void EagerSoftmaxKernel(Bf16* scores, std::size_t keys) {
   sum = Reduce(sum, shared);
   for (std::size_t i = threadIdx.x; i < keys; i += blockDim.x)
     row[i] = Round(expf(Read(row[i]) - maximum) / sum);
-}
-
-__global__ void EagerValuesKernel(const Bf16* probabilities, const Bf16* values,
-                                  Bf16* output, std::size_t keys,
-                                  std::size_t heads, std::size_t key_heads,
-                                  std::size_t dimension) {
-  __shared__ float shared[kThreads / kWave];
-  const std::size_t row_head = blockIdx.x;
-  const std::size_t coordinate = blockIdx.y;
-  const auto kv_head = (row_head % heads) / (heads / key_heads);
-  float sum = 0.F;
-  for (std::size_t i = threadIdx.x; i < keys; i += blockDim.x)
-    sum = fmaf(Read(probabilities[row_head * keys + i]),
-               Read(values[(i * key_heads + kv_head) * dimension + coordinate]),
-               sum);
-  sum = Reduce(sum, shared);
-  if (threadIdx.x == 0)
-    output[row_head * dimension + coordinate] = Round(sum);
 }
 
 __global__ void RouteKernel(const float* logits, const float* bias,
@@ -455,7 +438,7 @@ DeviceBuffer::DeviceBuffer(std::size_t bytes) {
 }
 DeviceBuffer::~DeviceBuffer() {
   if (data_)
-    (void)hipFree(data_);
+    gufo::hip::LogCleanupError(hipFree(data_));
 }
 DeviceBuffer::DeviceBuffer(DeviceBuffer&& other) noexcept
     : data_(std::exchange(other.data_, nullptr)),
@@ -463,7 +446,7 @@ DeviceBuffer::DeviceBuffer(DeviceBuffer&& other) noexcept
 DeviceBuffer& DeviceBuffer::operator=(DeviceBuffer&& other) noexcept {
   if (this != &other) {
     if (data_)
-      (void)hipFree(data_);
+      gufo::hip::LogCleanupError(hipFree(data_));
     data_ = std::exchange(other.data_, nullptr);
     bytes_ = std::exchange(other.bytes_, 0);
   }
@@ -472,10 +455,13 @@ DeviceBuffer& DeviceBuffer::operator=(DeviceBuffer&& other) noexcept {
 void DeviceBuffer::Resize(std::size_t bytes) {
   if (bytes <= bytes_)
     return;
+  if (data_) {
+    Check(hipFree(data_), "release HyMemory device buffer");
+    data_ = nullptr;
+    bytes_ = 0;
+  }
   void* replacement = nullptr;
   Check(hipMalloc(&replacement, bytes), "allocate HyMemory device buffer");
-  if (data_)
-    Check(hipFree(data_), "release HyMemory device buffer");
   data_ = replacement;
   bytes_ = bytes;
 }
@@ -649,27 +635,39 @@ struct Blas::Impl {
     hipblasLtMatmulAlgo_t algorithm{};
     ~Plan() {
       if (operation)
-        (void)hipblasLtMatmulDescDestroy(operation);
+        gufo::hip::LogCleanupError(hipblasLtMatmulDescDestroy(operation));
       if (weight)
-        (void)hipblasLtMatrixLayoutDestroy(weight);
+        gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(weight));
       if (input)
-        (void)hipblasLtMatrixLayoutDestroy(input);
+        gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(input));
       if (output)
-        (void)hipblasLtMatrixLayoutDestroy(output);
+        gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(output));
     }
   };
   hipblasLtHandle_t handle = nullptr;
+  hipblasHandle_t bmm = nullptr;
   DeviceBuffer workspace{kWorkspaceBytes}, scores;
   std::map<std::tuple<std::size_t, std::size_t, std::size_t, bool>,
            std::unique_ptr<Plan>>
       plans;
   Impl() {
-    LtCheck(hipblasLtCreate(&handle), "create Hy-Memory hipBLASLt handle");
+    try {
+      LtCheck(hipblasLtCreate(&handle), "create Hy-Memory hipBLASLt handle");
+      LtCheck(hipblasCreate(&bmm), "create Hy-Memory attention BLAS handle");
+    } catch (...) {
+      if (handle)
+        gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
+      if (bmm)
+        gufo::hip::LogCleanupError(hipblasDestroy(bmm));
+      throw;
+    }
   }
   ~Impl() {
     plans.clear();
     if (handle)
-      (void)hipblasLtDestroy(handle);
+      gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
+    if (bmm)
+      gufo::hip::LogCleanupError(hipblasDestroy(bmm));
   }
   Plan& Resolve(std::size_t rows, std::size_t out, std::size_t in, bool fp32) {
     const auto key = std::make_tuple(rows, out, in, fp32);
@@ -704,7 +702,7 @@ struct Blas::Impl {
         preference, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &bytes,
         sizeof(bytes));
     if (status != HIPBLAS_STATUS_SUCCESS) {
-      (void)hipblasLtMatmulPreferenceDestroy(preference);
+      gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
       LtCheck(status, "set Hy-Memory matmul workspace");
     }
     hipblasLtMatmulHeuristicResult_t result{};
@@ -712,7 +710,7 @@ struct Blas::Impl {
     const auto heuristic = hipblasLtMatmulAlgoGetHeuristic(
         handle, plan->operation, plan->weight, plan->input, plan->output,
         plan->output, preference, 1, &result, &returned);
-    (void)hipblasLtMatmulPreferenceDestroy(preference);
+    gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
     LtCheck(heuristic, "select Hy-Memory matmul algorithm");
     if (returned != 1 || result.state != HIPBLAS_STATUS_SUCCESS)
       throw std::runtime_error(
@@ -761,11 +759,13 @@ void Blas::LinearFloat(const float* input, const float* weight, float* output,
                        hipStream_t stream) {
   impl_->Linear(input, weight, output, rows, out, in, true, stream);
 }
-void Blas::Attention(const void* query, const void* key, const void* value,
-                     void* output, std::size_t queries, std::size_t keys,
-                     std::size_t heads, std::size_t key_heads,
-                     std::size_t dimension, float scale, bool causal,
-                     std::size_t start, hipStream_t stream) {
+void Blas::Attention(
+    const void* query, const void* key, const void* value, void* output,
+    std::size_t queries, std::size_t keys, std::size_t heads,
+    std::size_t key_heads, std::size_t dimension, float scale, bool causal,
+    std::size_t start, hipStream_t stream,
+    const std::function<void(std::string_view, const void*, std::size_t,
+                             std::size_t)>& observer) {
   if (!queries || !keys || !key_heads || !heads || heads % key_heads ||
       !dimension || (causal && (start > keys || queries > keys - start)))
     throw std::invalid_argument("invalid Hy-Memory attention geometry");
@@ -776,12 +776,32 @@ void Blas::Attention(const void* query, const void* key, const void* value,
                       stream>>>(
       static_cast<const Bf16*>(query), static_cast<const Bf16*>(key), scores,
       keys, heads, key_heads, dimension, scale, causal, start);
+  if (observer)
+    observer("attention.scores", scores, queries, heads * keys);
   EagerSoftmaxKernel<<<Int(queries * heads), kThreads, 0, stream>>>(scores,
                                                                     keys);
-  EagerValuesKernel<<<dim3(Int(queries * heads), Int(dimension)), kThreads, 0,
-                      stream>>>(scores, static_cast<const Bf16*>(value),
-                                static_cast<Bf16*>(output), keys, heads,
-                                key_heads, dimension);
+  if (observer)
+    observer("attention.probabilities", scores, queries, heads * keys);
+  LtCheck(hipblasSetStream(impl_->bmm, stream),
+          "bind Hy-Memory attention stream");
+  constexpr float alpha = 1.F, beta = 0.F;
+  const auto group_heads = heads / key_heads;
+  for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
+    const auto head = kv_head * group_heads;
+    // Column-major Y[D,Q] = V[D,K] P[K,Q]. Token-major cache/output
+    // leading dimensions retain Gufo's ordinary KV representation, and
+    // strideA=0 shares one KV head across its query-head group.
+    LtCheck(hipblasGemmStridedBatchedEx(
+                impl_->bmm, HIPBLAS_OP_N, HIPBLAS_OP_N, Int(dimension),
+                Int(queries), Int(keys), &alpha,
+                static_cast<const Bf16*>(value) + kv_head * dimension,
+                HIP_R_16BF, Int(key_heads * dimension), 0, scores + head * keys,
+                HIP_R_16BF, Int(heads * keys), keys, &beta,
+                static_cast<Bf16*>(output) + head * dimension, HIP_R_16BF,
+                Int(heads * dimension), dimension, Int(group_heads),
+                HIPBLAS_COMPUTE_32F, HIPBLAS_GEMM_DEFAULT),
+            "Hy-Memory eager PV bmm");
+  }
 }
 
 }  // namespace hymemory::native

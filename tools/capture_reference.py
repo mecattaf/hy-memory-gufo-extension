@@ -20,6 +20,7 @@ import torch
 import transformers
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 from transformers.models.hy_v3.modeling_hy_v3 import HYV3ForCausalLM
+import transformers.models.hy_v3.modeling_hy_v3 as hy_v3_module
 
 
 def sha256(path: Path) -> str:
@@ -61,40 +62,70 @@ def main() -> None:
     config._attn_implementation = "eager"
     config._experts_implementation = "eager"
     config.output_router_logits = False
+    checkpoint = args.model_dir
     if args.layer_limit:
         if not 0 < args.layer_limit <= config.num_hidden_layers:
             raise ValueError("Invalid layer limit")
         config.num_hidden_layers = args.layer_limit
         config.mlp_layer_types = config.mlp_layer_types[:args.layer_limit]
+        # A private index view permits bounded qualification while later
+        # shards are still being acquired. Every selected tensor comes from
+        # an unchanged original shard; the original config is retained on
+        # disk and only the in-memory layer count/width are adapted.
+        import re
+        index = json.loads((args.model_dir / "model.safetensors.index.json").read_text())
+        filtered = {}
+        for key, shard in index["weight_map"].items():
+            match = re.search(r"model\.layers\.(\d+)\.", key)
+            if not match or int(match.group(1)) < args.layer_limit:
+                filtered[key] = shard
+        checkpoint = args.out / "checkpoint-view"
+        checkpoint.mkdir(parents=True, exist_ok=True)
+        for name in sorted(set(filtered.values()) | {"config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"}):
+            original = (args.model_dir / name).resolve(strict=True)
+            link = checkpoint / name
+            if not link.exists():
+                link.symlink_to(original)
+        (checkpoint / "model.safetensors.index.json").write_text(json.dumps({
+            "metadata": {}, "weight_map": filtered}, indent=2) + "\n")
     tokenizer = AutoTokenizer.from_pretrained(args.model_dir, local_files_only=True)
     args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "capture_reference.py").write_bytes(Path(__file__).read_bytes())
     started = time.monotonic()
     model, loading = AutoModelForCausalLM.from_pretrained(
-        args.model_dir, config=config, dtype=torch.bfloat16,
-        device_map={"": "cuda:0"}, local_files_only=True,
+        checkpoint, config=config, dtype=torch.bfloat16,
+        local_files_only=True,
         attn_implementation="eager", experts_implementation="eager",
         output_loading_info=True,
     )
+    model.to("cuda:0")
     model.eval()
     problems = {key: value for key, value in loading.items() if value}
+    omitted_layer_keys = []
     if args.layer_limit:
         # A bounded layer trace intentionally omits later checkpoint tensors.
         import re
         unexpected = problems.get("unexpected_keys", [])
-        unexpected = [key for key in unexpected
-                      if not ((match := re.search(r"model\.layers\.(\d+)\.", key))
-                              and int(match.group(1)) >= args.layer_limit)]
+        omitted_layer_keys = [key for key in unexpected
+                              if (match := re.search(r"model\.layers\.(\d+)\.", key))
+                              and int(match.group(1)) >= args.layer_limit]
+        unexpected = [key for key in unexpected if key not in set(omitted_layer_keys)]
         problems.pop("unexpected_keys", None)
         if unexpected:
             problems["unexpected_keys"] = unexpected
     if problems:
         raise RuntimeError(f"Reference checkpoint did not load exactly: {problems}")
+    loading = {key: sorted(value) if isinstance(value, set) else value
+               for key, value in loading.items()}
+    if args.layer_limit:
+        loading["unexpected_keys"] = unexpected
     torch.cuda.synchronize()
     provenance = {
         "model": "tencent/Hy-Memory-30B-A3B",
         "revision": "64a460a94d5498b7316fb02395c72d01c47a7347",
         "torch": torch.__version__, "transformers": transformers.__version__,
         "modeling_source_sha256": sha256(Path(source)),
+        "capture_script_sha256": sha256(Path(__file__)),
         "config_sha256": sha256(args.model_dir / "config.json"),
         "adaptation": {"moe_intermediate_size": {
             "original": original_config["moe_intermediate_size"],
@@ -105,6 +136,7 @@ def main() -> None:
         "device": torch.cuda.get_device_name(),
         "vocabulary_size": len(tokenizer), "logit_width": config.vocab_size,
         "layer_limit": args.layer_limit, "trace_instrumented": args.trace,
+        "omitted_later_layer_keys": sorted(omitted_layer_keys),
     }
     (args.out / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     cases = json.loads(args.cases.read_text())
@@ -130,24 +162,68 @@ def main() -> None:
             "ids": input_ids}, ensure_ascii=False, indent=2) + "\n")
         ids = torch.tensor([input_ids], dtype=torch.long, device="cuda")
         trace = {}
+        source_dtypes = {}
         hooks = []
+        restore_functions = []
         if args.trace:
+            active_layer = [None]
+            def snapshot(stage, value, head_major=False):
+                source_dtypes[stage] = str(value.dtype)
+                if head_major:
+                    value = value.transpose(1, 2).contiguous()
+                    value = value.reshape(value.shape[0], value.shape[1], -1)
+                trace[stage] = value.detach().to("cpu", torch.float32).reshape(-1, value.shape[-1]).numpy()
             def save(name, head_major=False, input_value=False, tuple_index=0):
                 def hook(module, inputs, output):
                     value = inputs[0] if input_value else output
                     value = value[tuple_index] if isinstance(value, tuple) else value
-                    if head_major:
-                        value = value.transpose(1, 2).contiguous()
-                        value = value.reshape(value.shape[0], value.shape[1], -1)
-                    trace[name] = value.detach().to("cpu", torch.float32).reshape(-1, value.shape[-1]).numpy()
+                    snapshot(name, value, head_major)
                 return hook
+            # Observation-only wrappers preserve every argument and return
+            # the original tensors. They expose intermediates already
+            # computed by the pinned implementation, rather than recreating
+            # an alternate attention formula for the reference.
+            original_rope = hy_v3_module.apply_rotary_pos_emb
+            original_attention = hy_v3_module.eager_attention_forward
+            original_softmax = torch.nn.functional.softmax
+            def observe_rope(*values, **kwargs):
+                result = original_rope(*values, **kwargs)
+                index = active_layer[0]
+                if index in args.trace_detail:
+                    snapshot(f"text.block.{index}.query.rope", result[0], True)
+                    snapshot(f"text.block.{index}.key.rope", result[1], True)
+                return result
+            def observe_softmax(input, *values, **kwargs):
+                result = original_softmax(input, *values, **kwargs)
+                index = active_layer[0]
+                if index in args.trace_detail:
+                    snapshot(f"text.block.{index}.attention.scores", input)
+                    snapshot(f"text.block.{index}.attention.softmax", result)
+                return result
+            def observe_attention(module, *values, **kwargs):
+                result = original_attention(module, *values, **kwargs)
+                index = module.layer_idx
+                if index in args.trace_detail:
+                    snapshot(f"text.block.{index}.attention.probabilities", result[1])
+                return result
+            hy_v3_module.apply_rotary_pos_emb = observe_rope
+            hy_v3_module.eager_attention_forward = observe_attention
+            torch.nn.functional.softmax = observe_softmax
+            restore_functions = [
+                (hy_v3_module, "apply_rotary_pos_emb", original_rope),
+                (hy_v3_module, "eager_attention_forward", original_attention),
+                (torch.nn.functional, "softmax", original_softmax),
+            ]
             for index, layer in enumerate(model.model.layers):
                 hooks.append(layer.register_forward_hook(save(f"text.block.{index}")))
+                def set_active(module, inputs, index=index):
+                    active_layer[0] = index
+                hooks.append(layer.self_attn.register_forward_pre_hook(set_active))
                 if index not in args.trace_detail:
                     continue
                 prefix = f"text.block.{index}."
                 attention = layer.self_attn
-                for module, name, head_major in [
+                for module, stage_name, head_major in [
                     (layer.input_layernorm, "norm1", False),
                     (attention.q_proj, "query", False),
                     (attention.k_proj, "key", False),
@@ -158,7 +234,7 @@ def main() -> None:
                     (layer.post_attention_layernorm, "norm2", False),
                     (layer.mlp, "mlp.out", False),
                 ]:
-                    hooks.append(module.register_forward_hook(save(prefix + name, head_major)))
+                    hooks.append(module.register_forward_hook(save(prefix + stage_name, head_major)))
                 hooks.append(attention.o_proj.register_forward_hook(save(prefix + "attention", input_value=True)))
                 hooks.append(layer.post_attention_layernorm.register_forward_hook(save(prefix + "mid", input_value=True)))
                 if hasattr(layer.mlp, "gate"):
@@ -169,23 +245,39 @@ def main() -> None:
             t0 = time.monotonic()
             if args.trace:
                 trace["text.embedding"] = model.model.embed_tokens(ids).detach().float().cpu().reshape(-1, config.hidden_size).numpy()
-            output = model(input_ids=ids, use_cache=True, logits_to_keep=1)
+            try:
+                output = model(input_ids=ids, use_cache=True, logits_to_keep=0 if args.trace else 1)
+            finally:
+                for module, attribute, original in restore_functions:
+                    setattr(module, attribute, original)
             torch.cuda.synchronize()
             prefill_seconds = time.monotonic() - t0
             for hook in hooks:
                 hook.remove()
             if args.trace:
-                trace["text.logits"] = output.logits[0, -1:].float().cpu().numpy()
+                trace["text.logits"] = output.logits[0].float().cpu().numpy()
+                source_dtypes["text.logits"] = str(output.logits.dtype)
+                source_dtypes["text.embedding"] = str(model.model.embed_tokens.weight.dtype)
                 for stage, values in trace.items():
                     np.asarray(values, dtype="<f4").tofile(destination / f"{stage}.f32")
                 (destination / "trace.json").write_text(json.dumps({
                     key: {"rows": value.shape[0], "width": value.shape[1],
                           "sha256": sha256(destination / f"{key}.f32")}
                     for key, value in trace.items()}, indent=2) + "\n")
+                (destination / "report.json").write_text(json.dumps({
+                    "status": "captured", "input_ids": input_ids,
+                    "stages": [{"name": key, "file": key + ".f32", "rows": value.shape[0],
+                                "width": value.shape[1], "dtype": "F32",
+                                "source_dtype": source_dtypes[key]}
+                               for key, value in trace.items()],
+                    "logits_rows": output.logits.shape[1], "logits_width": config.vocab_size,
+                }, indent=2) + "\n")
             generated = []
             eos = config.eos_token_id
             stop_ids = [eos] if isinstance(eos, int) else eos
-            limit = args.max_new_tokens or case.get("max_new_tokens", 256)
+            limit = args.max_new_tokens if args.max_new_tokens is not None else case.get("max_new_tokens", 256)
+            if limit < 0:
+                raise ValueError("Generation limit must be nonnegative")
             t1 = time.monotonic()
             for index in range(limit):
                 # The checkpoint has padded output rows which have no token.
@@ -205,7 +297,7 @@ def main() -> None:
             "name": name, "input_ids": input_ids, "generated_ids": generated,
             "output": tokenizer.decode(generated, skip_special_tokens=False),
             "output_text": tokenizer.decode(generated, skip_special_tokens=True),
-            "stop_reason": "eos" if generated[-1] in stop_ids else "length",
+            "stop_reason": "not_generated" if not generated else "eos" if generated[-1] in stop_ids else "length",
             "prefill_seconds": prefill_seconds, "decode_seconds": decode_seconds,
             "max_new_tokens": limit, "peak_allocated_bytes": torch.cuda.max_memory_allocated(),
         }

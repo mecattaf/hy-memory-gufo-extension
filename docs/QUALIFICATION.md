@@ -8,6 +8,33 @@ on Linux x86-64 AMD Strix Halo (`gfx1151`). The model revision is
 The source is being implemented. No quality, speed or complete serving
 qualification is claimed until the corresponding evidence below is recorded.
 
+## Early bounded results (2026-12-04)
+
+These checks used the initial source staged into the Gufo 0.39.0 development
+build on Strix Halo. They predate the final frozen release; install and final
+source qualification must be repeated on the artifact proposed for review.
+
+| Check | Observed result | Scope |
+| --- | --- | --- |
+| Model metadata | Pass: one original config and 40 incompatible mutations rejected | Weight-free graph, type, token, routing, RoPE and precision-profile validation |
+| Native operator test | Pass: routing, weighted BF16 accumulation and eager causal GQA | Small real-GPU cases against independent CPU formulas; not a full-checkpoint parity result |
+| Component cache | Pass: all 11 checks | Real GPU KV/frontier bytes, reversed transfer pieces, incomplete restore, failure latch/reset, repeated restore, slot state isolation, geometry/position rejection and mutation guards |
+
+A follow-up cache fixture also overwrites the first slot's actual KV/frontier
+buffers before rechecking the second slot. That stronger isolation check
+awaits the final source rebuild and run.
+
+All three binaries ran through a private runtime using `runtime-test`. These
+results do not establish full-model numerical agreement, complete generation,
+semantic memory quality, HTTP serving, persistent-cache restart behavior or
+performance. Those gates remain separate below.
+
+The metadata report retains the original config, test-source and executable
+SHA-256 values with its exact invocation. Other early operator/cache results
+must be tied to the final executable/source hashes before being used as
+release evidence. The final source and binary are not inferred from a current
+working directory after a test has run.
+
 ## Acceptance gates
 
 1. Install the module against the exact host SDK. Metadata, provider discovery

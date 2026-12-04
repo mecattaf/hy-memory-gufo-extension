@@ -172,8 +172,24 @@ int main() {
     Check(adapter.Invalidate(slot), "first session reset failed");
     Check(second.position == 5 && second.logits_ready,
           "reset leaked between request slots");
+    slot.GuardExecution(0, 8);
+    for (const auto id : layout->key_buffers)
+      hymemory::native::Check(
+          hipMemsetAsync(slot.memory->data(id), 0, 8 * layout->RowBytes(),
+                         slot.stream),
+          "overwrite first session keys");
+    for (const auto id : layout->value_buffers)
+      hymemory::native::Check(
+          hipMemsetAsync(slot.memory->data(id), 0, 8 * layout->RowBytes(),
+                         slot.stream),
+          "overwrite first session values");
+    hymemory::native::Check(
+        hipMemsetAsync(slot.Hidden(), 0, layout->frontier_bytes, slot.stream),
+        "overwrite first session frontier");
+    hymemory::native::Check(hipStreamSynchronize(slot.stream),
+                            "finish independent session overwrite");
     Check(Capture(adapter, second, *stream) == expected,
-          "reset overwrote another request slot");
+          "first session writes overwrote another request slot");
 
     auto bad_payloads = expected;
     bad_payloads[0][40] ^= std::byte{1};  // Layer count must match the layout.

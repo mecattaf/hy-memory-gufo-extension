@@ -49,7 +49,8 @@ struct RunnerState final : e::TextRunnerState {
     cancelled = check;
   }
   e::TextRunnerMeasuredResources MeasuredResources() const noexcept override {
-    return {.per_request_state_bytes = slot.memory->allocated_bytes()};
+    return {.per_request_state_bytes = slot.memory->allocated_bytes(),
+            .temporary_scratch_bytes = std::nullopt};
   }
   HyMemorySlot& slot;
   HyMemoryAdapter& adapter;
@@ -64,21 +65,11 @@ const RunnerState& State(const e::TextRunnerState& state) {
 
 class Runner final : public e::HipTextModelRunner {
 public:
-  explicit Runner(const e::TextRunnerOptions& options)
-      : files_(std::make_shared<ModelFiles>(options.model_path)),
+  Runner(const e::TextRunnerOptions& options, std::shared_ptr<ModelFiles> files)
+      : files_(std::move(files)),
         tokenizer_(options.model_path),
         text_(files_->Lookup(), TextConfig{}) {
-    if (options.enable_yarn)
-      throw std::invalid_argument("Hy-Memory does not implement YaRN");
-    if (options.speculative.backend != e::TextSpeculativeBackend::kDisabled)
-      throw std::invalid_argument(
-          "Hy-Memory checkpoint has no trained speculative head");
-    const auto native_context =
-        files_->config().member_size("max_position_embeddings");
     context_ = options.max_context ? options.max_context : 16384;
-    if (!context_ || context_ > native_context)
-      throw std::invalid_argument(
-          "Hy-Memory context exceeds model configuration");
     if (tokenizer_.VocabularySize() > text_.config().vocabulary)
       throw std::invalid_argument(
           "Hy-Memory tokenizer exceeds checkpoint vocabulary");
@@ -127,6 +118,8 @@ public:
             .requires_device_runtime_lock = true,
             .prompt_state_bytes_per_token =
                 layout_->RowBytes() * 2 * text_.config().layers,
+            .prompt_admission_budget_bytes = std::nullopt,
+            .prompt_admission_available_bytes = {},
             .demand_mapped_state_bytes = demand};
   }
   std::vector<e::TextExecutionPlan> SupportedPlans() const override {
@@ -331,7 +324,8 @@ private:
         const auto stop = stop_at_eos && tokenizer_.IsStop(token);
         return {.stop = stop,
                 .token = token,
-                .piece = stop ? std::string{} : tokenizer_.Pieces().at(token)};
+                .piece = stop ? std::string{} : tokenizer_.Pieces().at(token),
+                .logprobs = std::nullopt};
       }
     }
     native::Check(hipMemcpyAsync(host_logits_.data(), slot.Logits(),
@@ -365,7 +359,19 @@ private:
 std::shared_ptr<e::TextModelRunner> CreateRunner(
     const e::TextRunnerOptions& options, std::string* error) {
   try {
-    return std::make_shared<Runner>(options);
+    // Reject unsupported controls before constructing the GPU runner or
+    // uploading the complete checkpoint.
+    if (options.enable_yarn)
+      throw std::invalid_argument("Hy-Memory does not implement YaRN");
+    if (options.speculative.backend != e::TextSpeculativeBackend::kDisabled)
+      throw std::invalid_argument(
+          "Hy-Memory checkpoint has no trained speculative head");
+    auto files = std::make_shared<ModelFiles>(options.model_path);
+    const auto context = options.max_context ? options.max_context : 16384;
+    if (context > files->config().member_size("max_position_embeddings"))
+      throw std::invalid_argument(
+          "Hy-Memory context exceeds model configuration");
+    return std::make_shared<Runner>(options, std::move(files));
   } catch (const std::exception& failure) {
     if (error)
       *error = failure.what();

@@ -43,7 +43,8 @@ From a fresh clean checkout of the exact public commit, compute its digest
 with the registry's `tools/registry.py digest`. Add one
 `extensions/hymemory.json` entry with:
 
-- name `hymemory`, the public repository URL, source license `Apache-2.0`, and
+- name `hymemory`, the public repository URL, source license expression `Apache-2.0 AND BSD-3-Clause` (including the
+  adapted PyTorch code), and
   reachable consenting maintainer `@mecattaf`;
 - version equal to `extension.json`, the full commit hash, exact tree digest,
   API floor `>= 0.3.65`, and only the tested `linux` platform;
