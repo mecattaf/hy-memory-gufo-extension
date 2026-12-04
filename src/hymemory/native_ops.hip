@@ -346,6 +346,23 @@ __global__ void EagerScaleMaskKernel(Bf16* scores, std::size_t count,
   }
 }
 
+// For one-query PV, match the pinned Torch repeat_kv().contiguous() layout.
+// Probability and output rows already have the same head-major byte order.
+__global__ void RepeatValueHeadsKernel(const Bf16* input, Bf16* output,
+                                       std::size_t count, std::size_t keys,
+                                       std::size_t heads, std::size_t key_heads,
+                                       std::size_t dimension) {
+  const auto block = std::size_t(blockIdx.y) * gridDim.x + blockIdx.x;
+  const auto i = block * blockDim.x + threadIdx.x;
+  if (i < count) {
+    const auto d = i % dimension;
+    const auto key = (i / dimension) % keys;
+    const auto head = i / dimension / keys;
+    const auto kv_head = head / (heads / key_heads);
+    output[i] = input[(key * key_heads + kv_head) * dimension + d];
+  }
+}
+
 // Match the pinned Torch ROCm SoftMax.cu fast kernels for K > 2048.
 // They use 512 threads, ILP=4, __expf, shuffle-down block reductions,
 // and an inverse-sum multiplication epilogue. The BSD notice is retained.
@@ -839,7 +856,7 @@ struct Blas::Impl {
     }
   };
   hipblasLtHandle_t handle = nullptr;
-  DeviceBuffer workspace{kWorkspaceBytes}, scores;
+  DeviceBuffer workspace{kWorkspaceBytes}, scores, repeated_values;
   std::map<std::tuple<std::size_t, std::size_t, std::size_t, bool>,
            std::unique_ptr<Plan>>
       plans;
@@ -920,6 +937,7 @@ struct Blas::Impl {
       return *found->second;
     const auto inner = query_key ? dimension : keys;
     const auto out_width = query_key ? keys : dimension;
+    const bool repeated_pv = !query_key && queries == 1;
     auto plan = std::make_unique<Plan>();
     LtCheck(hipblasLtMatmulDescCreate(&plan->operation, HIPBLAS_COMPUTE_32F,
                                       HIP_R_32F),
@@ -934,18 +952,23 @@ struct Blas::Impl {
                                             HIPBLASLT_MATMUL_DESC_TRANSB,
                                             &ordinary, sizeof(ordinary)),
             "set Hy-Memory attention operationB");
-    LtCheck(hipblasLtMatrixLayoutCreate(&plan->weight, HIP_R_16BF, dimension,
-                                        keys, Int(key_heads * dimension)),
+    LtCheck(hipblasLtMatrixLayoutCreate(
+                &plan->weight, HIP_R_16BF, dimension, keys,
+                Int(repeated_pv ? dimension : key_heads * dimension)),
             "create Hy-Memory attention value layout");
-    LtCheck(hipblasLtMatrixLayoutCreate(&plan->input, HIP_R_16BF, inner,
-                                        queries, Int(heads * inner)),
-            "create Hy-Memory attention probability layout");
-    LtCheck(hipblasLtMatrixLayoutCreate(&plan->output, HIP_R_16BF, out_width,
-                                        queries, Int(heads * out_width)),
+    LtCheck(
+        hipblasLtMatrixLayoutCreate(&plan->input, HIP_R_16BF, inner, queries,
+                                    Int(repeated_pv ? inner : heads * inner)),
+        "create Hy-Memory attention probability layout");
+    LtCheck(hipblasLtMatrixLayoutCreate(
+                &plan->output, HIP_R_16BF, out_width, queries,
+                Int(repeated_pv ? out_width : heads * out_width)),
             "create Hy-Memory attention output layout");
-    const int batch = Int(heads / key_heads);
+    const int batch = Int(repeated_pv ? heads : heads / key_heads);
     for (const auto [layout, stride] :
-         {std::pair{plan->weight, std::int64_t{0}},
+         {std::pair{plan->weight,
+                    repeated_pv ? static_cast<std::int64_t>(keys * dimension)
+                                : std::int64_t{0}},
           std::pair{plan->input, static_cast<std::int64_t>(inner)},
           std::pair{plan->output, static_cast<std::int64_t>(out_width)}}) {
       LtCheck(hipblasLtMatrixLayoutSetAttribute(
@@ -1001,18 +1024,25 @@ struct Blas::Impl {
 Blas::Blas() : impl_(std::make_unique<Impl>()) {}
 Blas::~Blas() = default;
 std::size_t Blas::ScratchBytes() const noexcept {
-  return impl_->workspace.size() + impl_->scores.size();
+  return impl_->workspace.size() + impl_->scores.size() +
+         impl_->repeated_values.size();
 }
 std::size_t Blas::ScratchBytesForAttention(std::size_t queries,
-                                           std::size_t keys,
-                                           std::size_t heads) {
+                                           std::size_t keys, std::size_t heads,
+                                           std::size_t dimension) {
   const auto limit = std::numeric_limits<std::size_t>::max();
   if (heads && keys > (limit - kWorkspaceBytes) / 2 / heads)
     throw std::overflow_error("Hy-Memory attention dimensions overflow");
   const auto row_bytes = keys * heads * 2;
-  if (row_bytes && queries > (limit - kWorkspaceBytes) / row_bytes)
+  if (row_bytes && dimension > (limit - kWorkspaceBytes) / row_bytes)
+    throw std::overflow_error("Hy-Memory repeated value scratch overflow");
+  // Both grow-only buffers remain allocated after prefill and cached decode.
+  // Reserve the one-query value expansion even when max_queries is larger.
+  const auto repeated_bytes = row_bytes * dimension;
+  if (row_bytes &&
+      queries > (limit - kWorkspaceBytes - repeated_bytes) / row_bytes)
     throw std::overflow_error("Hy-Memory attention scratch overflow");
-  return kWorkspaceBytes + queries * row_bytes;
+  return kWorkspaceBytes + queries * row_bytes + repeated_bytes;
 }
 void Blas::Linear(const void* input, const void* weight, void* output,
                   std::size_t rows, std::size_t out, std::size_t in,
@@ -1030,11 +1060,15 @@ void Blas::Attention(
     std::size_t key_heads, std::size_t dimension, float scale, bool causal,
     std::size_t start, hipStream_t stream,
     const std::function<void(std::string_view, const void*, std::size_t,
-                             std::size_t)>& observer) {
+                             std::size_t)>& observer,
+    std::size_t value_capacity) {
   if (!queries || !keys || !key_heads || !heads || heads % key_heads ||
       !dimension || (causal && (start > keys || queries > keys - start)))
     throw std::invalid_argument("invalid Hy-Memory attention geometry");
-  (void)ScratchBytesForAttention(queries, keys, heads);
+  const auto reserve_keys = value_capacity ? value_capacity : keys;
+  if (reserve_keys < keys)
+    throw std::invalid_argument("Hy-Memory value capacity is smaller than KV");
+  (void)ScratchBytesForAttention(queries, reserve_keys, heads, dimension);
   impl_->scores.Resize(queries * heads * keys * sizeof(Bf16));
   auto* scores = static_cast<Bf16*>(impl_->scores.data());
   // QK, PV and affine Lt matmuls use this same stream and explicit bounded
@@ -1097,6 +1131,26 @@ void Blas::Attention(
     observer("attention.probabilities", scores, queries, heads * keys);
   auto& pv = impl_->ResolveAttention(false, queries, keys, heads, key_heads,
                                      dimension);
+  if (queries == 1) {
+    const auto count = keys * heads * dimension;
+    // The production decoder supplies its admitted KV capacity, so this
+    // allocation is reused throughout decode rather than growing per token.
+    impl_->repeated_values.Resize(reserve_keys * heads * dimension *
+                                  sizeof(Bf16));
+    const auto grid = PointwiseLaunchGrid(count, kThreads);
+    RepeatValueHeadsKernel<<<dim3(grid.x, grid.y), kThreads, 0, stream>>>(
+        static_cast<const Bf16*>(value),
+        static_cast<Bf16*>(impl_->repeated_values.data()), count, keys, heads,
+        key_heads, dimension);
+    Check(hipGetLastError(), "launch Hy-Memory repeated value heads");
+    LtCheck(hipblasLtMatmul(impl_->handle, pv.operation, &alpha,
+                            impl_->repeated_values.data(), pv.weight, scores,
+                            pv.input, &beta, output, pv.output, output,
+                            pv.output, &pv.algorithm, impl_->workspace.data(),
+                            impl_->workspace.size(), stream),
+            "Hy-Memory eager one-query PV bmm");
+    return;
+  }
   for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
     const auto head = kv_head * group_heads;
     // Column-major Y[D,Q] = V[D,K] P[K,Q]. Token-major cache/output

@@ -18,6 +18,12 @@ BF16 behavior; the configured final routed-plus-shared addition uses FP32
 before conversion back to BF16. Exact arithmetic and parity are acceptance
 gates, not a claim implied by the BF16 weight format.
 
+Cached one-query attention uses the pinned Torch layout for the probability
+times value multiplication: repeated, contiguous value heads and one batched
+hipBLASLt call. Mathematically equivalent grouped strides can select a
+different reduction and change a BF16 result. Whole-prompt attention keeps
+its separately qualified layout.
+
 `models.lock.json` records every downloaded file's immutable revision, size,
 and SHA-256 using Gufo's model-lock generator. It includes the original
 configuration, 51 weight shards and their index, tokenizer, chat template,
@@ -116,9 +122,11 @@ share mutable request state.
 A checkpoint is usable only after all declared bytes have been loaded and its
 metadata agrees with every restored component position and the model geometry.
 Failed or incomplete restoration latches the slot invalid until explicit
-invalidation resets it. Cache identity includes model file identity and the
-runner's state ABI; shape-compatible weights are not automatically compatible
-snapshots. Disk encoding uses the same component contract as RAM encoding.
+invalidation resets it. Cache identity includes model file identity, context
+capacity and the numerical profile. Profile `hymemory-bf16-v2` excludes
+frontiers produced before the cached-attention correction; the unchanged
+component byte layout retains state ABI `hymemory-bf16-v1`. Disk encoding uses
+the same component contract as RAM encoding.
 
 The initial numerical contract uses one target prefill partition, matching a
 batch-one reference. Incremental prefill or prefix extension is enabled only

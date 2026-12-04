@@ -85,11 +85,13 @@ public:
       std::size_t key_heads, std::size_t head_dim, float scale, bool causal,
       std::size_t start_position, hipStream_t stream,
       const std::function<void(std::string_view, const void*, std::size_t,
-                               std::size_t)>& observer = {});
+                               std::size_t)>& observer = {},
+      std::size_t value_capacity = 0);
   std::size_t ScratchBytes() const noexcept;
   static std::size_t ScratchBytesForAttention(std::size_t max_queries,
                                               std::size_t max_keys,
-                                              std::size_t query_heads = 32);
+                                              std::size_t query_heads,
+                                              std::size_t head_dim);
   static constexpr std::size_t kWorkspaceBytes = 80ULL << 20;
 
 private:

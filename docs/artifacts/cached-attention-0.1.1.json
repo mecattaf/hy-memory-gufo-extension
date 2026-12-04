@@ -1,0 +1,145 @@
+{
+  "schema": "hymemory.cached-attention-qualification.v1",
+  "date": "2026-12-04",
+  "scope": "Focused numerical diagnosis and correction; installed-module and semantic evaluations are separate.",
+  "base_release_revision": "dd28380d6c4e7002432146b93995900e147d6bf8",
+  "target": {
+    "gufo": "0.39.0",
+    "gufo_revision": "ca42c1761cc900cd823961e58d9c02ee9bf86133",
+    "extension_api": "0.3.65",
+    "gpu": "AMD Strix Halo gfx1151",
+    "sdk_build_id": "45b3e8bc829333bec6245c82fd62f2a30278d60684b29daed7d9f60fe35400d9"
+  },
+  "reference": {
+    "model": "tencent/Hy-Memory-30B-A3B",
+    "revision": "64a460a94d5498b7316fb02395c72d01c47a7347",
+    "torch": "2.13.0+rocm10.1.0",
+    "torch_git_revision": "a8ec1f47c5b233927bf23f5cd8f68db3475af226",
+    "transformers": "5.23.0",
+    "model_source_sha256": "be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8",
+    "capture_script_sha256": "8637ef25d47b8f9ef862018f67c0bfd377c6ba2693c3f63fc4e3ce300fa2d869",
+    "teacher_arithmetic_changed": false,
+    "weights_changed": false,
+    "tolerance_relaxed": false
+  },
+  "input": {
+    "case": "extract-speaker-attribution",
+    "frozen_sdk_payload_sha256": "23b678da4181ff16543cf8262cff820ad038e38978bba3f3e87be24d1c5f0e37",
+    "prompt_tokens": 2648,
+    "plain_input_ids_json_sha256": "5d12c8043b3f206dad17039b559e6dc6c436fa2df362e7ae7d3a79b0f65ccd8e",
+    "forced_prefix_ids": [
+      3182
+    ],
+    "cached_query_tokens": 1,
+    "cached_key_tokens": 2649,
+    "layers": 48
+  },
+  "before": {
+    "full_prompt_prefill": {
+      "shared_stages": 51,
+      "bitwise_f32_mismatches": 0,
+      "numeric_mismatches": 0
+    },
+    "first_cached_difference": {
+      "stage": "text.block.0.attention",
+      "column": 2939,
+      "bf16_mismatches_in_first_differing_stage": 1,
+      "native": 2.4557113647460938e-05,
+      "reference": 2.4437904357910156e-05,
+      "max_abs": 1.1920928955078125e-07,
+      "all_preceding_observations_exact": true,
+      "exact_preceding_observations": "Norms, Q/K/V projections, RoPE, full K/V caches, attention scores and BF16 probabilities"
+    },
+    "first_genuine_generated_id_difference": {
+      "index_zero_based": 101,
+      "native": 30419,
+      "reference": 3934
+    },
+    "native_eval_sha256": "b6f3b39ad9a30564552fc8a51c57a89ce4971c97362166ae139e46aa9b79b467"
+  },
+  "unchanged_input_pv_probe": {
+    "workspace_limit_bytes": 83886080,
+    "lt_selected_workspace_bytes": 0,
+    "bf16_mismatches": {
+      "hipblaslt_grouped_token_major": 1,
+      "hipblaslt_grouped_token_major_normalized_unused_leading_dimensions": 1,
+      "hipblaslt_repeated_head_major": 0,
+      "hipblas_token_major": 0,
+      "hipblas_head_major": 0
+    },
+    "selected_fix": "Pinned-reference hipBLASLt repeated head-major layout; ordinary BLAS was not selected from this one passing input."
+  },
+  "corrected_cached_capture": {
+    "input_ids_and_complete_forced_history_exact": true,
+    "shared_observed_stages": 1102,
+    "numeric_mismatches": 0,
+    "bitwise_f32_mismatches": 0,
+    "nonfinite_values": 0,
+    "logit_shape": [
+      1,
+      120832
+    ],
+    "notes": "The teacher additionally observes 48 FP32 softmax intermediates and inv_freq; these are not claimed as shared native observations."
+  },
+  "source_sha256": {
+    "src/hymemory/native_ops.hip": "5a5207cf85047472e4ef55f0053f93b1cec70707780088ae519298281c99d6c3",
+    "src/hymemory/native_ops.hpp": "033835a66b4a2f2b4aec4c44f7abb0728ff59d9caec8e2e0e2c6415623f41002",
+    "src/hymemory/text.hip": "0c1603aff7e213706daff5d22e3b765c06faa2c29f6b6ca2b36c05c180de0b26",
+    "src/hymemory/runner.cpp": "069c7327b6a6f0a23b97dca750b4b77d585c215e594fd0058c8ca8d9e9ff5d6e"
+  },
+  "native_probe_sha256": {
+    "eval": "89edf6312aae20cbd92630156af6f251f7ee9bb089f486b1a0bc507421bed5ec",
+    "runner": "283b9a00f4d5a602b05bda85e6ac6d745ccbe86a1644f056ecc39f8de18e497a"
+  },
+  "cache_contract": {
+    "numerical_profile": "hymemory-bf16-v2",
+    "unchanged_component_state_abi": "hymemory-bf16-v1",
+    "extra_packed_value_bytes_at_16384_keys": 134217728,
+    "capacity_reservation": "Reserve admitted KV capacity once; mathematical packing/layout strides use actual K. Count packed storage alongside retained maximum prefill scores."
+  },
+  "limits": [
+    "No full-48-layer eager 16k claim.",
+    "This diagnosis is not a semantic memory-quality score or speed comparison.",
+    "Installed-module/HTTP/upgrade results must identify their exact public revision and module; see separate release evidence."
+  ],
+  "complete_generation": {
+    "cases": [
+      {
+        "name": "quickstart",
+        "generated_ids_including_actual_eos": 68
+      },
+      {
+        "name": "temporal-update",
+        "generated_ids_including_actual_eos": 47
+      },
+      {
+        "name": "no-inference",
+        "generated_ids_including_actual_eos": 56
+      },
+      {
+        "name": "multilingual",
+        "generated_ids_including_actual_eos": 36
+      },
+      {
+        "name": "multiturn",
+        "generated_ids_including_actual_eos": 30
+      },
+      {
+        "name": "extract-speaker-attribution",
+        "generated_ids_including_actual_eos": 159
+      }
+    ],
+    "all_input_ids_rendered_prompts_generated_ids_and_decoded_outputs_exact": true,
+    "generated_ids_including_six_actual_eos": 396,
+    "first_five_fixture_unchanged_sha256": "c768b6b9ad5865126ee5e5265a48ee07cc61aeb207ce78a88ea2b305db49cffa",
+    "speaker_reference": "Genuine original teacher continuation after its forced first greedy ID; decoded content exactly reproduces the retained native Transformers server response. IDs were not inferred by retokenizing decoded text.",
+    "native_result_sha256": "438370b515c1003932f62cd6401180793f592ccdf267c88c0e37c64d77e1de3a",
+    "comparison_reference_sha256": "4c282c2bf0cd6f5e99e947332b6d8601c0329f73d3f7156315b519a38e1908db"
+  },
+  "operator_and_session_regression": {
+    "pinned_torch_attention_routing_weighted_accumulation": "pass",
+    "session_cache_checks_passed": 11,
+    "operator_binary_sha256": "cc3a85a1e737510bf4d1defe48bf103a2597cdd002b13448952c222e8e3fa648",
+    "session_binary_sha256": "a52f7f9a38e07c1ca4a53c73d28d4c363f3196c57397e8b7717b1edc303a656a"
+  }
+}

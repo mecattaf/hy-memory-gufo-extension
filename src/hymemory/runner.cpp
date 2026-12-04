@@ -74,7 +74,9 @@ public:
       throw std::invalid_argument(
           "Hy-Memory tokenizer exceeds checkpoint vocabulary");
     layout_ = std::make_shared<SessionLayout>(text_.config(), context_);
-    const auto material = std::string("hymemory-bf16-v1\n") +
+    // The byte layout stays v1, but pre-fix PV frontiers are not numerically
+    // compatible with the head-major one-query PV profile.
+    const auto material = std::string("hymemory-bf16-v2\n") +
                           files_->Identity() +
                           "\ncontext=" + std::to_string(context_) + "\n";
     identity_.assign(material.begin(), material.end());

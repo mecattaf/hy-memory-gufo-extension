@@ -16,7 +16,7 @@
         set(CMAKE_JOB_POOL_COMPILE "hymemory_compile" CACHE STRING "" FORCE)
         set(CMAKE_JOB_POOL_LINK "hymemory_link" CACHE STRING "" FORCE)
       '';
-      modules = pkgs.runCommand "gufo-hymemory-modules-0.1.0" {
+      modules = pkgs.runCommand "gufo-hymemory-modules-0.1.1" {
         # These native scheduling controls apply only to this Nix module build.
         CMAKE_TOOLCHAIN_FILE = moduleJobPools;
         CARGO_BUILD_JOBS = "2";

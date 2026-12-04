@@ -5,11 +5,40 @@ Target: Gufo v0.39.0, commit
 on Linux x86-64 AMD Strix Halo (`gfx1151`). The model revision is
 `64a460a94d5498b7316fb02395c72d01c47a7347`.
 
-Numerical and serving checks pass for the frozen source and module below.
-This establishes implementation fidelity and serving behavior. Memory quality
-and speed comparisons remain separate; no superiority claim is made.
+Results below identify the source and artifact actually tested. Numerical
+fidelity, serving behavior and semantic memory quality are separate checks;
+no superiority claim is made.
 
-## Frozen implementation result (2026-12-04)
+## Cached-attention correction (0.1.1)
+
+The [focused evidence record](artifacts/cached-attention-0.1.1.json) retains
+the unchanged reference identity, failed controls and corrected source hashes.
+
+A longer SDK memory prompt exposed a cached-decoding difference that the
+five short reference cases did not exercise. The complete 2,648-token
+prefill matched across all 48 layers, but the first cached query produced one
+different BF16 value in the attention probability-times-value product.
+Its maximum absolute difference was `1.1920928955078125e-7`; later layers and
+generated tokens amplified it. Identical attention probabilities and full
+key/value caches ruled out prompt processing and softmax as its cause.
+
+A fixed-input probe isolated the multiplication layout. Matching only unused
+leading dimensions did not fix the difference. Matching the pinned Torch
+contiguous repeated-value layout did, without changing the original teacher,
+weights or numerical tolerances. Version 0.1.1 applies that layout to
+one-query attention and reserves its buffer within the declared memory claim.
+
+The corrected full-model cached capture matches all 1,102 shared observed
+stages and all 120,832 logits exactly on the same history. Complete generation
+also matches all 396 emitted IDs across the five original cases and the longer
+speaker case, including six actual EOS stops. The frozen operator fixture and
+all 11 session/cache checks pass. These are bounded numerical results, not a
+memory-quality score. Numerical profile
+`hymemory-bf16-v2` excludes old frontiers while preserving the component byte
+layout. Complete generation, immutable installation and cache-upgrade evidence
+are recorded separately in the [0.1.1 release evidence](https://github.com/mecattaf/hy-memory-gufo-extension/releases/download/v0.1.1/qualification-v0.1.1.json).
+
+## Earlier frozen implementation result (2026-12-04)
 
 Source commit: `174b824ca2bef801e6e452e1fac7bc5d3f5062fa`.
 The [compact evidence record](artifacts/qualification-174b824.json) names the

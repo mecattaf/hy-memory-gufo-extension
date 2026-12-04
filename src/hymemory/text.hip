@@ -231,8 +231,8 @@ std::size_t TextDecoder::ScratchBytesForRows(std::size_t rows, std::size_t keys,
   if (!rows || !keys || !logit_rows || rows > keys || logit_rows > rows)
     throw std::invalid_argument("invalid Hy-Memory scratch dimensions");
   const auto& c = impl_->config;
-  auto bytes =
-      native::Blas::ScratchBytesForAttention(rows, keys, c.query_heads);
+  auto bytes = native::Blas::ScratchBytesForAttention(rows, keys, c.query_heads,
+                                                      c.head_dim);
   bytes =
       detail::ScratchAdd(bytes, detail::LayerScratch::BytesForRows(rows, c));
   bytes =
@@ -322,7 +322,8 @@ TextOutput TextDecoder::Forward(
           if (observer)
             observer(prefix + "." + std::string(stage), values, observed_rows,
                      width, ObservationDtype::kBf16);
-        });
+        },
+        cache.capacity);
     observe("attention", t.attention.data(), c.query_heads * c.head_dim);
     s.blas.Linear(t.attention.data(), w.attention_output.data(),
                   t.branch.data(), rows, c.hidden, c.query_heads * c.head_dim,
