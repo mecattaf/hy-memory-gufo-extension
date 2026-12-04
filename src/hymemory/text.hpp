@@ -55,9 +55,10 @@ struct TextOutput {
   std::size_t rows = 0;
   std::size_t logit_rows = 0;
 };
-using TextObserver =
-    std::function<void(std::string_view stage, const void* bf16_values,
-                       std::size_t rows, std::size_t width)>;
+enum class ObservationDtype { kBf16, kFloat32, kUint32 };
+using TextObserver = std::function<void(
+    std::string_view stage, const void* values, std::size_t rows,
+    std::size_t width, ObservationDtype dtype)>;
 
 class TextDecoder {
 public:

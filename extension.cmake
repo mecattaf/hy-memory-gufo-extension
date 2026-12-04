@@ -70,7 +70,8 @@ gufo_extension_target(
 )
 if(TARGET hymemory_native_ops_test)
   target_include_directories(hymemory_native_ops_test PRIVATE "${GUFO_EXTENSION_BUILD_ROOT}/src")
-  add_test(NAME hymemory.native_ops COMMAND hymemory_native_ops_test)
+  add_test(NAME hymemory.native_ops COMMAND hymemory_native_ops_test
+    "${GUFO_EXTENSION_BUILD_ROOT}/tests/fixtures/eager_attention_gfx1151.bf16")
   set_tests_properties(hymemory.native_ops PROPERTIES LABELS "hymemory;gpu;operators;gfx1151" RESOURCE_LOCK hymemory_gpu)
 endif()
 
@@ -94,4 +95,5 @@ endif()
 
 install(FILES "${GUFO_EXTENSION_BUILD_ROOT}/LICENSE" "${GUFO_EXTENSION_BUILD_ROOT}/THIRD_PARTY_NOTICES.md"
   "${GUFO_EXTENSION_BUILD_ROOT}/third_party/pytorch-LICENSE"
+  "${GUFO_EXTENSION_BUILD_ROOT}/third_party/RUST-LICENSES.txt"
   DESTINATION share/licenses/gufo/extensions/hymemory)

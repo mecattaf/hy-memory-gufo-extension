@@ -42,6 +42,8 @@ void Add(const void*, const void*, void*, std::size_t, float, hipStream_t);
 void RmsNorm(const void*, const void*, void*, std::size_t, std::size_t, float,
              hipStream_t, bool canonical_single_query = false);
 void SwiGlu(const void*, const void*, void*, std::size_t, hipStream_t);
+void PackedSwiGlu(const void*, void*, std::size_t rows, std::size_t width,
+                  hipStream_t);
 void Embedding(const void*, const std::uint32_t*, void*, std::size_t,
                std::size_t, float, hipStream_t);
 DeviceBuffer RopeFrequencies(std::size_t, float);

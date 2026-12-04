@@ -138,7 +138,8 @@
   "licenses": [
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
-    "third_party/pytorch-LICENSE"
+    "third_party/pytorch-LICENSE",
+    "third_party/RUST-LICENSES.txt"
   ],
   "production_paths": {
     "include": [

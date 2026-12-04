@@ -70,6 +70,8 @@ int main(int argc, char** argv) {
       config.layers = request.member_size("layer_limit", config.layers);
     const bool capture_stages = request.find("capture_stages") &&
                                 request.find("capture_stages")->as_bool();
+    const bool all_logits =
+        !request.find("all_logits") || request.find("all_logits")->as_bool();
     if (!config.layers || config.layers > 48 || ids->items().size() > 16384)
       throw std::invalid_argument("probe dimensions exceed released model");
     std::vector<std::uint32_t> tokens;
@@ -88,6 +90,7 @@ int main(int argc, char** argv) {
     report["arithmetic"] =
         "corrected Transformers eager BF16; FP32 router and softmax";
     report["capture_stages"] = capture_stages;
+    report["all_logits"] = all_logits;
     save();
     const auto load_begin = std::chrono::steady_clock::now();
     hymemory::ModelFiles files(argv[1]);
@@ -116,7 +119,8 @@ int main(int argc, char** argv) {
          capacity * config.hidden, 2, nullptr);
     auto stages = j::Value::array();
     const auto observer = [&](std::string_view stage, const void* data,
-                              std::size_t rows, std::size_t width) {
+                              std::size_t rows, std::size_t width,
+                              hymemory::ObservationDtype dtype) {
       const std::string name(stage);
       if (!capture_stages && name != "text.final" &&
           (name.starts_with("text.block.") &&
@@ -124,8 +128,14 @@ int main(int argc, char** argv) {
         return;
       auto item = j::Value::object();
       item["name"] = name;
-      item["dtype"] = "BF16";
-      item["file"] = name + ".bf16";
+      const auto suffix = dtype == hymemory::ObservationDtype::kBf16 ? ".bf16"
+                          : dtype == hymemory::ObservationDtype::kFloat32
+                              ? ".f32"
+                              : ".u32";
+      item["dtype"] = dtype == hymemory::ObservationDtype::kBf16      ? "BF16"
+                      : dtype == hymemory::ObservationDtype::kFloat32 ? "F32"
+                                                                      : "U32";
+      item["file"] = name + suffix;
       if (name.ends_with(".attention.scores") ||
           name.ends_with(".attention.probabilities")) {
         const auto key_rows = width / config.query_heads;
@@ -153,12 +163,13 @@ int main(int argc, char** argv) {
       } else {
         item["rows"] = static_cast<unsigned long long>(rows);
         item["width"] = static_cast<unsigned long long>(width);
-        Dump(directory / (name + ".bf16"), data, rows * width, 2, nullptr);
+        Dump(directory / (name + suffix), data, rows * width,
+             dtype == hymemory::ObservationDtype::kBf16 ? 2 : 4, nullptr);
       }
       stages.push_back(std::move(item));
     };
     const auto result =
-        decoder.Forward(embeddings, capacity, 0, {cache, capacity}, true,
+        decoder.Forward(embeddings, capacity, 0, {cache, capacity}, all_logits,
                         nullptr, {}, observer);
     Dump(directory / "text.logits.f32", result.logits,
          result.logit_rows * config.vocabulary, 4, nullptr);

@@ -19,7 +19,10 @@ gates, not a claim implied by the BF16 weight format.
 `models.lock.json` records every downloaded file's immutable revision, size,
 and SHA-256 using Gufo's model-lock generator. It includes the original
 configuration, 51 weight shards and their index, tokenizer, chat template,
-and weight license. Model weights are not bundled in the extension source.
+and weight license. The installer lock contains 57 files totaling
+60,142,902,199 bytes. The research acquisition also retains the original
+9,184-byte README: 58 files totaling 60,142,911,383 bytes. Model weights are
+not bundled in the extension source.
 
 ## Architecture
 
@@ -48,6 +51,16 @@ architectural features. Its extension is a serving and engineering reference;
 those features are not inferred for Hy-Memory.
 
 ## Reference compatibility
+
+The reference uses Transformers 5.23.0. Its HYV3 implementation file matches
+the published version byte-for-byte, SHA-256
+`be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8`.
+Loading changes the in-memory expert width from `moe_intermediate_size = 1536`
+to the original checkpoint's `expert_hidden_dim = 768`; checkpoint names are
+mapped to the corresponding existing modules. This is a shape/key
+compatibility adapter, with no replacement weights or changed forward
+arithmetic. Observer-instrumented teacher captures are checked against the
+previous frozen teacher capture separately from native-versus-teacher parity.
 
 The checkpoint configuration includes `enable_lm_head_fp32 = true`, but the
 inspected HF/vLLM forward implementations do not apply that flag to the head.

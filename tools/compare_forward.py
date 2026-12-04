@@ -73,8 +73,10 @@ def stage_key(name: str) -> tuple[int, int, str]:
         except ValueError:
             return (3, 0, name)
         sequence = ["norm1", "query", "key", "value", "query.norm", "key.norm",
-                    "query.rope", "key.rope", "attention", "attention.out", "mid",
-                    "norm2", "router_logits", "router_weights", "mlp.out", ""]
+                    "query.rope", "key.rope", "attention.scores", "attention.softmax",
+                    "attention.probabilities", "attention", "attention.out", "mid",
+                    "norm2", "router.logits", "router.weights", "router.ids",
+                    "mlp.routed", "mlp.shared", "mlp.out", ""]
         suffix = ".".join(parts[3:])
         order = sequence.index(suffix) if suffix in sequence else len(sequence) - 1
         return (1, index * 100 + order, name)
@@ -99,6 +101,8 @@ class RawStage:
             dtype, self.bf16 = "<u2", True
         elif self.dtype in {"F32", "FLOAT32", "FP32", "TORCH.FLOAT32"}:
             dtype, self.bf16 = "<f4", False
+        elif self.dtype in {"U32", "UINT32"}:
+            dtype, self.bf16 = "<u4", False
         else:
             raise ValueError(f"unsupported capture dtype {self.dtype}")
         expected = self.rows * self.width * np.dtype(dtype).itemsize
@@ -113,6 +117,10 @@ class RawStage:
         raw = self.data[row_offset:].reshape(-1)[start:stop]
         if self.bf16:
             return (raw.astype(np.uint32) << 16).view(np.float32)
+        if self.dtype in {"U32", "UINT32"}:
+            if np.any(raw > 1 << 24):
+                raise ValueError("integer diagnostic exceeds exact float32 integer range")
+            return raw.astype(np.float32)
         return np.asarray(raw)
 
 
@@ -254,6 +262,50 @@ def compare_logits(native: RawStage, reference: RawStage, top_k: int,
     }
 
 
+def compare_routing(native_directory: Path, reference_directory: Path,
+                    native_stages: dict[str, dict[str, Any]],
+                    reference_stages: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    result = []
+    for name in sorted(native_stages.keys() & reference_stages.keys(), key=stage_key):
+        if not name.endswith(".router.ids"):
+            continue
+        weights_name = name.removesuffix("ids") + "weights"
+        if weights_name not in native_stages or weights_name not in reference_stages:
+            continue
+        ni = RawStage(native_directory, native_stages[name])
+        ri = RawStage(reference_directory, reference_stages[name])
+        nw = RawStage(native_directory, native_stages[weights_name])
+        rw = RawStage(reference_directory, reference_stages[weights_name])
+        shape = (ni.rows, ni.width)
+        if any((stage.rows, stage.width) != shape for stage in (ri, nw, rw)):
+            raise ValueError("router IDs and weights have different recorded dimensions")
+        count = ni.rows * ni.width
+        a_ids = ni.values(0, count).reshape(shape)
+        b_ids = ri.values(0, count).reshape(shape)
+        a_weights = nw.values(0, count).reshape(shape)
+        b_weights = rw.values(0, count).reshape(shape)
+        a_order, b_order = np.argsort(a_ids, axis=1), np.argsort(b_ids, axis=1)
+        a_sorted = np.take_along_axis(a_ids, a_order, axis=1)
+        b_sorted = np.take_along_axis(b_ids, b_order, axis=1)
+        same_sets = np.all(a_sorted == b_sorted, axis=1)
+        a_canonical = np.take_along_axis(a_weights, a_order, axis=1)
+        b_canonical = np.take_along_axis(b_weights, b_order, axis=1)
+        unequal = a_canonical != b_canonical
+        valid = np.repeat(same_sets[:, None], ni.width, axis=1)
+        difference = np.abs(a_canonical.astype(np.float64) - b_canonical.astype(np.float64))
+        result.append({
+            "name": name.removesuffix(".ids"),
+            "rows": ni.rows,
+            "selected_expert_sets_equal_rows": int(np.count_nonzero(same_sets)),
+            "selected_expert_order_equal_rows": int(np.count_nonzero(np.all(a_ids == b_ids, axis=1))),
+            "aligned_weight_comparisons": int(np.count_nonzero(valid)),
+            "aligned_weight_mismatches": int(np.count_nonzero(unequal & valid)),
+            "aligned_weight_max_abs": float(np.max(difference[valid])) if np.any(valid) else None,
+            "notes": "Weights compare by expert ID; raw positional metrics remain in stages.",
+        })
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native", type=Path)
@@ -300,6 +352,7 @@ def main() -> None:
         if name == "text.logits":
             metrics["distribution"] = compare_logits(a, b, args.top_k, args.vocabulary_limit)
         result["stages"].append(metrics)
+    result["routing"] = compare_routing(args.native, args.reference, native_stages, reference_stages)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as handle:
         json.dump(result, handle, indent=2, allow_nan=False)

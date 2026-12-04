@@ -22,11 +22,19 @@ nix build
 For an existing Gufo installation with a matching SDK:
 
 ```sh
-cargo fetch --locked --manifest-path src/hymemory/tokenizer-rs/Cargo.toml
 gufo extension install . --yes
 gufo model install hy-memory-30b-a3b
 gufo serve llm --model hy-memory-30b-a3b --context 16384
 ```
+
+At extension installation, native Cargo can download the readable Rust source
+crates pinned by `Cargo.lock`; their published SHA-256 checksums are enforced
+and the lockfile cannot change. A fresh Cargo cache therefore works without a
+separate prefetch step. The Nix build keeps its pinned vendored sources and
+offline Cargo configuration. This is build-time source preparation only;
+inference does not fetch files or launch a Python process. The complete crate
+version/checksum/source/license inventory is in
+[RUST-DEPENDENCIES.json](docs/RUST-DEPENDENCIES.json).
 
 Model installation downloads about 60.1 GB. All model files are pinned by
 revision, size and SHA-256 in `models.lock.json`. Loading retains the original

@@ -11,6 +11,12 @@ MTP state and implement Tencent HYV3 text and MoE semantics.
 The Rust tokenizer bridge links Hugging Face tokenizers 0.23.1 (Apache-2.0)
 and MiniJinja 2.12.0 (Apache-2.0); Cargo.lock pins all transitive sources.
 No Python or Transformers runtime is linked into the extension.
+The complete transitive crate versions, original archive checksums, source
+URLs and declared licenses are recorded in `docs/RUST-DEPENDENCIES.json`.
+The ordinary module build may download those checksum-pinned readable source
+archives through native Cargo; `--locked` forbids lockfile changes. The Nix
+build uses its existing vendored source replacement with networking disabled.
+No crate downloads occur during inference.
 
 Gufo is distributed separately under its own MIT license. HIP and hipBLASLt
 are supplied by the host ROCm installation. Source provenance and arithmetic
@@ -19,3 +25,16 @@ contracts are documented in docs/MODEL-CONTRACTS.md.
 RMS normalization reduction code incorporates PyTorch BSD-3-Clause material.
 The full notice is retained in third_party/pytorch-LICENSE and installed with
 the extension.
+
+The full transitive Rust notices, including nested native Oniguruma sources,
+are retained in `third_party/RUST-LICENSES.txt` and installed with the module.
+The inventory links each original notice path and SHA-256 to its deduplicated
+full-text section. Byte-identical license texts are shared without dropping
+any crate/version/source attribution. For dual-licensed crates, the inventory
+selects the Apache-2.0 option where available; mandatory MIT and Unicode-3.0
+terms remain included. The Oniguruma C library has separate BSD-2-Clause terms.
+
+The combined declared terms of this extension and its statically linked
+Rust/native dependencies are `Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND
+MIT AND Unicode-3.0`. The upstream crate license alternatives remain recorded
+verbatim in the inventory; listing them does not select a GPL or LGPL option.

@@ -266,6 +266,16 @@ __global__ void EmbeddingKernel(const Bf16* table, const std::uint32_t* tokens,
     output[row * width + i] =
         Round(Read(table[std::size_t(tokens[row]) * width + i]) * scale);
 }
+__global__ void PackedSwiGluKernel(const Bf16* packed, Bf16* output,
+                                   std::size_t count, std::size_t width) {
+  const auto i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < count) {
+    const auto offset = (i / width) * width * 2 + i % width;
+    const float x = Read(packed[offset]);
+    output[i] =
+        Round(Rounded(x / (1.F + expf(-x))) * Read(packed[offset + width]));
+  }
+}
 __global__ void RopeKernel(Bf16* query, Bf16* key, std::size_t query_heads,
                            std::size_t key_heads, std::size_t dimension,
                            std::size_t start,
@@ -319,27 +329,18 @@ __global__ void ArgmaxKernel(const float* logits, std::uint32_t* output,
     output[blockIdx.x] = indices[0];
 }
 
-__global__ void EagerScoresKernel(const Bf16* query, const Bf16* key,
-                                  Bf16* scores, std::size_t keys,
-                                  std::size_t heads, std::size_t key_heads,
-                                  std::size_t dimension, float scale,
-                                  bool causal, std::size_t start) {
-  __shared__ float shared[kThreads / kWave];
-  const std::size_t row_head = blockIdx.x;
-  const std::size_t qrow = row_head / heads;
-  const std::size_t head = row_head % heads;
-  const std::size_t krow = blockIdx.y;
-  float sum = 0.F;
-  const auto qoffset = row_head * dimension;
-  const auto koffset =
-      (krow * key_heads + head / (heads / key_heads)) * dimension;
-  for (std::size_t i = threadIdx.x; i < dimension; i += blockDim.x)
-    sum += Read(query[qoffset + i]) * Read(key[koffset + i]);
-  sum = Reduce(sum, shared);
-  if (threadIdx.x == 0)
-    scores[row_head * keys + krow] = causal && krow > start + qrow
-                                         ? static_cast<Bf16>(0xff7fU)
-                                         : Round(Rounded(sum) * scale);
+__global__ void EagerScaleMaskKernel(Bf16* scores, std::size_t count,
+                                     std::size_t keys, std::size_t heads,
+                                     float scale, bool causal,
+                                     std::size_t start) {
+  const auto i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < count) {
+    const auto query_row = i / keys / heads;
+    const auto key_row = i % keys;
+    scores[i] = causal && key_row > start + query_row
+                    ? static_cast<Bf16>(0xff7fU)
+                    : Round(Read(scores[i]) * scale);
+  }
 }
 
 __global__ void EagerSoftmaxKernel(Bf16* scores, std::size_t keys) {
@@ -355,6 +356,51 @@ __global__ void EagerSoftmaxKernel(Bf16* scores, std::size_t keys) {
   sum = Reduce(sum, shared);
   for (std::size_t i = threadIdx.x; i < keys; i += blockDim.x)
     row[i] = Round(expf(Read(row[i]) - maximum) / sum);
+}
+
+// Reduction/element traversal follows PyTorch a8ec1f47 PersistentSoftmax.cuh.
+// Its BSD-3-Clause notice is retained under third_party. A warp accumulates
+// strided elements before the XOR reduction; a block-wide row reduction has
+// different FP32 rounding on real Hy-Memory scores.
+template<unsigned Log2>
+__global__ void EagerWarpSoftmaxKernel(Bf16* scores, std::size_t keys,
+                                       std::size_t rows) {
+  constexpr unsigned power = 1U << Log2;
+  constexpr unsigned warp = power < kWave ? power : kWave;
+  constexpr unsigned iterations = power / warp;
+  const auto row = std::size_t(blockIdx.x) * blockDim.y + threadIdx.y;
+  if (row >= rows)
+    return;
+  const auto lane = threadIdx.x;
+  auto* values_pointer = scores + row * keys;
+  float values[iterations];
+  float maximum = -INFINITY;
+#pragma unroll
+  for (unsigned i = 0; i < iterations; ++i) {
+    const auto column = lane + i * warp;
+    values[i] = column < keys ? Read(values_pointer[column]) : -INFINITY;
+    maximum = maximum > values[i] ? maximum : values[i];
+  }
+#pragma unroll
+  for (unsigned offset = warp / 2; offset; offset /= 2) {
+    const float other = __shfl_xor(maximum, offset, warp);
+    maximum = maximum > other ? maximum : other;
+  }
+  float sum = 0.F;
+#pragma unroll
+  for (unsigned i = 0; i < iterations; ++i) {
+    values[i] = expf(values[i] - maximum);
+    sum += values[i];
+  }
+#pragma unroll
+  for (unsigned offset = warp / 2; offset; offset /= 2)
+    sum += __shfl_xor(sum, offset, warp);
+#pragma unroll
+  for (unsigned i = 0; i < iterations; ++i) {
+    const auto column = lane + i * warp;
+    if (column < keys)
+      values_pointer[column] = Round(values[i] / sum);
+  }
 }
 
 __global__ void RouteKernel(const float* logits, const float* bias,
@@ -375,7 +421,6 @@ __global__ void RouteKernel(const float* logits, const float* bias,
   // The model has 128 experts and selects eight. This bounded serial choice
   // is negligible beside projection work and provides deterministic ties.
   if (lane == 0) {
-    float sum = 0.F;
     for (std::size_t k = 0; k < top_k; ++k) {
       std::uint32_t best = 0;
       for (std::uint32_t e = 1; e < count; ++e)
@@ -384,8 +429,17 @@ __global__ void RouteKernel(const float* logits, const float* bias,
       experts[row * top_k + k] = best;
       selected[k] = unmodified[best];
       scores[best] = -INFINITY;
-      sum += selected[k];
     }
+    // Pinned Torch Reduce.cuh uses ascending shuffle-down offsets for this
+    // contiguous eight-value FP32 sum: adjacent pairs, then groups of four,
+    // then eight. A serial sum changes real router combination weights.
+    float partial[32];
+    for (std::size_t k = 0; k < top_k; ++k)
+      partial[k] = selected[k];
+    for (std::size_t offset = 1; offset < top_k; offset *= 2)
+      for (std::size_t k = 0; k + offset < top_k; k += 2 * offset)
+        partial[k] += partial[k + offset];
+    const float sum = partial[0];
     for (std::size_t k = 0; k < top_k; ++k)
       weights[row * top_k + k] = selected[k] / (sum + 1e-20F) * scaling;
   }
@@ -561,6 +615,13 @@ void Embedding(const void* table, const std::uint32_t* tokens, void* output,
         static_cast<const Bf16*>(table), tokens, static_cast<Bf16*>(output),
         width, scale);
 }
+void PackedSwiGlu(const void* packed, void* output, std::size_t rows,
+                  std::size_t width, hipStream_t stream) {
+  if (rows && width)
+    PackedSwiGluKernel<<<Blocks(rows * width), kThreads, 0, stream>>>(
+        static_cast<const Bf16*>(packed), static_cast<Bf16*>(output),
+        rows * width, width);
+}
 DeviceBuffer RopeFrequencies(std::size_t dimension, float theta) {
   if (!dimension || dimension % 2 || !std::isfinite(theta) || theta <= 0.F)
     throw std::invalid_argument(
@@ -654,6 +715,8 @@ struct Blas::Impl {
     try {
       LtCheck(hipblasLtCreate(&handle), "create Hy-Memory hipBLASLt handle");
       LtCheck(hipblasCreate(&bmm), "create Hy-Memory attention BLAS handle");
+      LtCheck(hipblasSetWorkspace(bmm, workspace.data(), workspace.size()),
+              "bind bounded Hy-Memory attention workspace");
     } catch (...) {
       if (handle)
         gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
@@ -772,20 +835,65 @@ void Blas::Attention(
   (void)ScratchBytesForAttention(queries, keys, heads);
   impl_->scores.Resize(queries * heads * keys * sizeof(Bf16));
   auto* scores = static_cast<Bf16*>(impl_->scores.data());
-  EagerScoresKernel<<<dim3(Int(queries * heads), Int(keys)), kThreads, 0,
-                      stream>>>(
-      static_cast<const Bf16*>(query), static_cast<const Bf16*>(key), scores,
-      keys, heads, key_heads, dimension, scale, causal, start);
-  if (observer)
-    observer("attention.scores", scores, queries, heads * keys);
-  EagerSoftmaxKernel<<<Int(queries * heads), kThreads, 0, stream>>>(scores,
-                                                                    keys);
-  if (observer)
-    observer("attention.probabilities", scores, queries, heads * keys);
   LtCheck(hipblasSetStream(impl_->bmm, stream),
           "bind Hy-Memory attention stream");
+  // The documented hipBLAS user workspace prevents an unaccounted handle
+  // allocation. BMM and Lt matmuls run sequentially on this same stream.
+  LtCheck(hipblasSetWorkspace(impl_->bmm, impl_->workspace.data(),
+                              impl_->workspace.size()),
+          "bind bounded Hy-Memory attention workspace");
   constexpr float alpha = 1.F, beta = 0.F;
   const auto group_heads = heads / key_heads;
+  for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
+    const auto head = kv_head * group_heads;
+    LtCheck(hipblasGemmStridedBatchedEx(
+                impl_->bmm, HIPBLAS_OP_T, HIPBLAS_OP_N, Int(keys), Int(queries),
+                Int(dimension), &alpha,
+                static_cast<const Bf16*>(key) + kv_head * dimension, HIP_R_16BF,
+                Int(key_heads * dimension), 0,
+                static_cast<const Bf16*>(query) + head * dimension, HIP_R_16BF,
+                Int(heads * dimension), dimension, &beta, scores + head * keys,
+                HIP_R_16BF, Int(heads * keys), keys, Int(group_heads),
+                HIPBLAS_COMPUTE_32F, HIPBLAS_GEMM_DEFAULT),
+            "Hy-Memory eager QK bmm");
+  }
+  EagerScaleMaskKernel<<<Blocks(queries * heads * keys), kThreads, 0, stream>>>(
+      scores, queries * heads * keys, keys, heads, scale, causal, start);
+  if (observer)
+    observer("attention.scores", scores, queries, heads * keys);
+  if (keys <= 2048) {
+    const auto logarithm = std::bit_width(keys - 1);
+    const auto warp = std::min<std::size_t>(std::size_t{1} << logarithm, kWave);
+    const auto warps_per_block = 128 / warp;
+    const auto blocks =
+        (queries * heads + warps_per_block - 1) / warps_per_block;
+#define HYMEMORY_SOFTMAX_CASE(L)                                             \
+  case L:                                                                    \
+    EagerWarpSoftmaxKernel<L>                                                \
+        <<<Int(blocks), dim3(Int(warp), Int(warps_per_block)), 0, stream>>>( \
+            scores, keys, queries * heads);                                  \
+    break
+    switch (logarithm) {
+      HYMEMORY_SOFTMAX_CASE(0);
+      HYMEMORY_SOFTMAX_CASE(1);
+      HYMEMORY_SOFTMAX_CASE(2);
+      HYMEMORY_SOFTMAX_CASE(3);
+      HYMEMORY_SOFTMAX_CASE(4);
+      HYMEMORY_SOFTMAX_CASE(5);
+      HYMEMORY_SOFTMAX_CASE(6);
+      HYMEMORY_SOFTMAX_CASE(7);
+      HYMEMORY_SOFTMAX_CASE(8);
+      HYMEMORY_SOFTMAX_CASE(9);
+      HYMEMORY_SOFTMAX_CASE(10);
+      HYMEMORY_SOFTMAX_CASE(11);
+    }
+#undef HYMEMORY_SOFTMAX_CASE
+  } else {
+    EagerSoftmaxKernel<<<Int(queries * heads), kThreads, 0, stream>>>(scores,
+                                                                      keys);
+  }
+  if (observer)
+    observer("attention.probabilities", scores, queries, heads * keys);
   for (std::size_t kv_head = 0; kv_head < key_heads; ++kv_head) {
     const auto head = kv_head * group_heads;
     // Column-major Y[D,Q] = V[D,K] P[K,Q]. Token-major cache/output

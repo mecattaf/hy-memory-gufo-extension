@@ -6,6 +6,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <span>
@@ -96,15 +97,21 @@ void ExpertAccumulation() {
             "expert weighted BF16 accumulation mismatch");
   }
 }
-void EagerAttention() {
+void EagerAttention(std::span<const Bf16> golden = {}) {
   constexpr std::size_t rows = 3, heads = 4, kv_heads = 2, dim = 128;
   std::vector<Bf16> q(rows * heads * dim), k(rows * kv_heads * dim),
       v(k.size());
   for (std::size_t i = 0; i < q.size(); ++i)
     q[i] = Round(float(int(i % 23) - 11) / 16.F);
   for (std::size_t i = 0; i < k.size(); ++i) {
-    k[i] = Round(float(int(i % 19) - 9) / 16.F);
-    v[i] = Round(float(int(i % 17) - 8) / 16.F);
+    k[i] =
+        Round(float(int((golden.empty() ? i % (kv_heads * dim) : i) % 19) - 9) /
+              16.F);
+    // The analytic case avoids exact cancellation in vendor BMM; the frozen
+    // original Torch case below includes signed values and cancellation.
+    v[i] = golden.empty() ? Round(float(1 + (i / (kv_heads * dim)) * 4 +
+                                        (i / dim) % kv_heads + (i % dim) % 3))
+                          : Round(float(int(i % 17) - 8) / 16.F);
   }
   const auto qgpu = Upload(q), kgpu = Upload(k), vgpu = Upload(v);
   DeviceBuffer output(q.size() * sizeof(Bf16));
@@ -113,6 +120,13 @@ void EagerAttention() {
   blas.Attention(qgpu.data(), kgpu.data(), vgpu.data(), output.data(), rows,
                  rows, heads, kv_heads, dim, scale, true, 0, nullptr);
   const auto actual = Readback<Bf16>(output, q.size());
+  if (!golden.empty()) {
+    Require(golden.size() == actual.size(),
+            "incorrect frozen attention dimensions");
+    Require(std::equal(actual.begin(), actual.end(), golden.begin()),
+            "native attention differs from the frozen original Torch bytes");
+    return;
+  }
   for (std::size_t row = 0; row < rows; ++row)
     for (std::size_t head = 0; head < heads; ++head) {
       std::vector<float> scores(row + 1);
@@ -136,20 +150,46 @@ void EagerAttention() {
           expected +=
               scores[key] *
               Read(v[(key * kv_heads + head / (heads / kv_heads)) * dim + d]);
-        Require(actual[(row * heads + head) * dim + d] == Round(expected),
-                "eager BF16 causal GQA attention mismatch");
+        // The analytic oracle checks numerical values exactly; vendor BLAS
+        // may choose a different sign for an exactly cancelled zero. Frozen
+        // Transformers captures separately check the complete output bytes.
+        if (Read(actual[(row * heads + head) * dim + d]) !=
+            Read(Round(expected)))
+          throw std::runtime_error(
+              "eager BF16 causal GQA attention mismatch at row=" +
+              std::to_string(row) + " head=" + std::to_string(head) +
+              " dimension=" + std::to_string(d) + " actual=" +
+              std::to_string(Read(actual[(row * heads + head) * dim + d])) +
+              " expected=" + std::to_string(Read(Round(expected))) +
+              " actual_bf16_word=" +
+              std::to_string(actual[(row * heads + head) * dim + d]) +
+              " expected_bf16_word=" + std::to_string(Round(expected)));
       }
     }
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
+    if (argc != 2)
+      throw std::invalid_argument(
+          "expected pinned Torch attention fixture path");
+    std::ifstream file(argv[1], std::ios::binary | std::ios::ate);
+    if (!file || file.tellg() != 3 * 4 * 128 * 2)
+      throw std::runtime_error("invalid pinned Torch attention fixture");
+    file.seekg(0);
+    std::vector<Bf16> golden(3 * 4 * 128);
+    file.read(reinterpret_cast<char*>(golden.data()),
+              static_cast<std::streamsize>(golden.size() * sizeof(Bf16)));
+    if (!file)
+      throw std::runtime_error("cannot read pinned Torch attention fixture");
     Routing();
     ExpertAccumulation();
+    EagerAttention(golden);
+    std::cout << "frozen original Torch attention matches exactly\n";
     EagerAttention();
-    std::cout
-        << "routing, weighted BF16 accumulation, and eager causal GQA passed\n";
+    std::cout << "routing, weighted BF16 accumulation, analytic causal GQA, "
+                 "and frozen Torch attention passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

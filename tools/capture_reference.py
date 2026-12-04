@@ -38,11 +38,17 @@ def main() -> None:
                         help="Trace supplied token IDs instead of the rendered prompt (one selected case)")
     parser.add_argument("--layer-limit", type=int,
                         help="Load and trace only the first N layers for bounded operator qualification")
+    parser.add_argument("--logits-to-keep", type=int,
+                        help="Keep only the last N prompt logits (0 keeps every row; default: all traced rows)")
     parser.add_argument("--trace", action="store_true", help="Write all prompt hidden states and last-row logits")
     parser.add_argument("--trace-detail", type=int, action="append", default=[],
                         help="Also trace operator outputs for this layer index")
     parser.add_argument("--expected-transformers", default="5.23.0")
+    parser.add_argument("--expected-modeling-sha256",
+                        default="be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8")
     args = parser.parse_args()
+    if args.logits_to_keep is not None and args.logits_to_keep < 0:
+        raise ValueError("--logits-to-keep must be nonnegative")
     if transformers.__version__ != args.expected_transformers:
         raise SystemExit(f"Expected Transformers {args.expected_transformers}, got {transformers.__version__}")
     if not torch.cuda.is_available():
@@ -53,6 +59,8 @@ def main() -> None:
     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
     torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction = False
     source = inspect.getfile(HYV3ForCausalLM)
+    if sha256(Path(source)) != args.expected_modeling_sha256:
+        raise SystemExit("The installed HYV3 implementation differs from the pinned reference source")
     original_config = json.loads((args.model_dir / "config.json").read_text())
     config = AutoConfig.from_pretrained(args.model_dir, local_files_only=True)
     # The checkpoint's expert_hidden_dim is the actual per-expert tensor
@@ -120,6 +128,12 @@ def main() -> None:
     if args.layer_limit:
         loading["unexpected_keys"] = unexpected
     torch.cuda.synchronize()
+    def elements_by_dtype(tensors):
+        counts = {}
+        for tensor in tensors:
+            key = str(tensor.dtype)
+            counts[key] = counts.get(key, 0) + tensor.numel()
+        return counts
     provenance = {
         "model": "tencent/Hy-Memory-30B-A3B",
         "revision": "64a460a94d5498b7316fb02395c72d01c47a7347",
@@ -132,10 +146,19 @@ def main() -> None:
             "reference": config.moe_intermediate_size,
             "reason": "Match actual expert_hidden_dim/checkpoint tensor width"}},
         "arithmetic": "Unmodified Transformers eager HYV3; BF16 activations/head and sequential routed accumulation, FP32 router and configured routed-plus-shared addition",
+        "backend_options": {
+            "preferred_blas_library": str(torch.backends.cuda.preferred_blas_library()),
+            "allow_tf32": torch.backends.cuda.matmul.allow_tf32,
+            "allow_bf16_reduced_precision_reduction": torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+            "allow_fp16_reduced_precision_reduction": torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction,
+        },
         "loading": loading, "load_seconds": time.monotonic() - started,
         "device": torch.cuda.get_device_name(),
+        "parameter_elements_by_dtype": elements_by_dtype(model.parameters()),
+        "buffer_elements_by_dtype": elements_by_dtype(model.buffers()),
         "vocabulary_size": len(tokenizer), "logit_width": config.vocab_size,
         "layer_limit": args.layer_limit, "trace_instrumented": args.trace,
+        "logits_to_keep": args.logits_to_keep,
         "omitted_later_layer_keys": sorted(omitted_layer_keys),
     }
     (args.out / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
@@ -151,6 +174,7 @@ def main() -> None:
             case["messages"], tokenize=False, add_generation_prompt=True,
             reasoning_effort=case.get("reasoning_effort", "no_think"))
         input_ids = tokenizer.encode(rendered, add_special_tokens=False)
+        rendered_ids = input_ids
         if args.token_ids:
             if not args.case or len(args.case) != 1:
                 raise ValueError("--token-ids requires exactly one --case")
@@ -159,7 +183,8 @@ def main() -> None:
         (destination / "input.json").write_text(json.dumps({
             "messages": case["messages"], "rendered": rendered,
             "reasoning_effort": case.get("reasoning_effort", "no_think"),
-            "ids": input_ids}, ensure_ascii=False, indent=2) + "\n")
+            "ids": input_ids, "token_ids_override": bool(args.token_ids),
+            "rendered_ids": rendered_ids}, ensure_ascii=False, indent=2) + "\n")
         ids = torch.tensor([input_ids], dtype=torch.long, device="cuda")
         trace = {}
         source_dtypes = {}
@@ -238,6 +263,8 @@ def main() -> None:
                 hooks.append(attention.o_proj.register_forward_hook(save(prefix + "attention", input_value=True)))
                 hooks.append(layer.post_attention_layernorm.register_forward_hook(save(prefix + "mid", input_value=True)))
                 if hasattr(layer.mlp, "gate"):
+                    hooks.append(layer.mlp.experts.register_forward_hook(save(prefix + "mlp.routed")))
+                    hooks.append(layer.mlp.shared_experts.register_forward_hook(save(prefix + "mlp.shared")))
                     for part, position in [("router.logits", 0), ("router.weights", 1), ("router.ids", 2)]:
                         hooks.append(layer.mlp.gate.register_forward_hook(save(prefix + part, tuple_index=position)))
             hooks.append(model.model.norm.register_forward_hook(save("text.final")))
@@ -246,7 +273,8 @@ def main() -> None:
             if args.trace:
                 trace["text.embedding"] = model.model.embed_tokens(ids).detach().float().cpu().reshape(-1, config.hidden_size).numpy()
             try:
-                output = model(input_ids=ids, use_cache=True, logits_to_keep=0 if args.trace else 1)
+                kept_logits = args.logits_to_keep if args.logits_to_keep is not None else (0 if args.trace else 1)
+                output = model(input_ids=ids, use_cache=True, logits_to_keep=kept_logits)
             finally:
                 for module, attribute, original in restore_functions:
                     setattr(module, attribute, original)

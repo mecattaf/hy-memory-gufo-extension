@@ -28,7 +28,8 @@ void FeedForward(const void* input, const void* gate, const void* up,
 
 void Moe(const TextConfig& c, const detail::LayerWeights& w,
          detail::LayerScratch& s, native::Blas& blas, std::size_t rows,
-         hipStream_t stream) {
+         hipStream_t stream, const TextObserver& observer,
+         std::string_view prefix) {
   native::Bf16ToFloat(s.norm.data(), static_cast<float*>(s.float_input.data()),
                       rows * c.hidden, stream);
   blas.LinearFloat(static_cast<const float*>(s.float_input.data()),
@@ -40,6 +41,14 @@ void Moe(const TextConfig& c, const detail::LayerWeights& w,
                 static_cast<std::uint32_t*>(s.selected.data()),
                 static_cast<float*>(s.route_weights.data()), rows, c.experts,
                 c.experts_per_token, c.router_scale, stream);
+  if (observer) {
+    observer(std::string(prefix) + ".router.logits", s.router_logits.data(),
+             rows, c.experts, ObservationDtype::kFloat32);
+    observer(std::string(prefix) + ".router.weights", s.route_weights.data(),
+             rows, c.experts_per_token, ObservationDtype::kFloat32);
+    observer(std::string(prefix) + ".router.ids", s.selected.data(), rows,
+             c.experts_per_token, ObservationDtype::kUint32);
+  }
   // Copy only routing metadata to the host. Projection and accumulation stay
   // on the GPU. Grouping by expert lets hipBLASLt use a matrix operation for
   // all selected rows and follows upstream eager's ascending expert order.
@@ -62,8 +71,10 @@ void Moe(const TextConfig& c, const detail::LayerWeights& w,
   for (std::size_t e = 0; e < c.experts; ++e)
     offsets[e + 1] = offsets[e] + counts[e];
   auto next = offsets;
-  for (std::size_t row = 0; row < rows; ++row)
-    for (std::size_t k = 0; k < c.experts_per_token; ++k) {
+  // torch.where(expert_mask[e]) traverses [top-k rank, token], so preserve
+  // that gathered row order as well as each vendor GEMM's exact dimensions.
+  for (std::size_t k = 0; k < c.experts_per_token; ++k)
+    for (std::size_t row = 0; row < rows; ++row) {
       const auto i = row * c.experts_per_token + k;
       const auto slot = next[s.host_selected[i]]++;
       s.host_indices[slot] = static_cast<std::uint32_t>(row);
@@ -93,24 +104,35 @@ void Moe(const TextConfig& c, const detail::LayerWeights& w,
         static_cast<const float*>(s.gather_weights.data()) + offsets[expert];
     native::Gather(s.norm.data(), indices, s.gathered.data(), count, c.hidden,
                    stream);
-    FeedForward(
-        s.gathered.data(),
-        static_cast<const std::byte*>(w.expert_gate.data()) + expert * stride,
-        static_cast<const std::byte*>(w.expert_up.data()) + expert * stride,
+    blas.Linear(s.gathered.data(),
+                static_cast<const std::byte*>(w.expert_gate_up.data()) +
+                    expert * stride * 2,
+                s.gate.data(), count, c.expert_intermediate * 2, c.hidden,
+                stream);
+    // Distinct compact output avoids overwriting another row's packed input.
+    native::PackedSwiGlu(s.gate.data(), s.up.data(), count,
+                         c.expert_intermediate, stream);
+    blas.Linear(
+        s.up.data(),
         static_cast<const std::byte*>(w.expert_down.data()) + expert * stride,
-        s.expert_output.data(), count, c.expert_intermediate, c.hidden, blas, s,
-        stream);
+        s.expert_output.data(), count, c.hidden, c.expert_intermediate, stream);
     native::Accumulate(s.expert_output.data(), indices, weights,
                        static_cast<float*>(s.accumulator.data()), count,
                        c.hidden, !c.fp32_expert_combine, stream);
   }
   native::FloatToBf16(static_cast<const float*>(s.accumulator.data()),
                       s.branch.data(), rows * c.hidden, stream);
+  if (observer)
+    observer(std::string(prefix) + ".mlp.routed", s.branch.data(), rows,
+             c.hidden, ObservationDtype::kBf16);
   // Shared expert has no gate or scale. Addition takes place in float32 and
   // rounds once, matching enable_moe_fp32_combine in upstream HYV3MoE.
   FeedForward(s.norm.data(), w.gate.data(), w.up.data(), w.down.data(),
               s.expert_output.data(), rows, w.intermediate, c.hidden, blas, s,
               stream);
+  if (observer)
+    observer(std::string(prefix) + ".mlp.shared", s.expert_output.data(), rows,
+             c.hidden, ObservationDtype::kBf16);
   native::Add(s.branch.data(), s.expert_output.data(), s.branch.data(),
               rows * c.hidden, 1.F, stream);
 }
@@ -248,7 +270,8 @@ TextOutput TextDecoder::Forward(
     const auto observe = [&](std::string_view stage, const void* values,
                              std::size_t width) {
       if (observer)
-        observer(prefix + "." + std::string(stage), values, rows, width);
+        observer(prefix + "." + std::string(stage), values, rows, width,
+                 ObservationDtype::kBf16);
     };
     native::RmsNorm(s.state.data(), w.input_norm.data(), t.norm.data(), rows,
                     c.hidden, c.epsilon, stream);
@@ -276,16 +299,16 @@ TextOutput TextDecoder::Forward(
     native::WriteKv(t.key.data(), t.value.data(), cache.layers[i].key,
                     cache.layers[i].value, rows, c.key_heads * c.head_dim,
                     start, stream);
-    s.blas.Attention(t.query.data(), cache.layers[i].key, cache.layers[i].value,
-                     t.attention.data(), rows, start + rows, c.query_heads,
-                     c.key_heads, c.head_dim,
-                     1.F / std::sqrt(float(c.head_dim)), true, start, stream,
-                     [&](std::string_view stage, const void* values,
-                         std::size_t observed_rows, std::size_t width) {
-                       if (observer)
-                         observer(prefix + "." + std::string(stage), values,
-                                  observed_rows, width);
-                     });
+    s.blas.Attention(
+        t.query.data(), cache.layers[i].key, cache.layers[i].value,
+        t.attention.data(), rows, start + rows, c.query_heads, c.key_heads,
+        c.head_dim, 1.F / std::sqrt(float(c.head_dim)), true, start, stream,
+        [&](std::string_view stage, const void* values,
+            std::size_t observed_rows, std::size_t width) {
+          if (observer)
+            observer(prefix + "." + std::string(stage), values, observed_rows,
+                     width, ObservationDtype::kBf16);
+        });
     observe("attention", t.attention.data(), c.query_heads * c.head_dim);
     s.blas.Linear(t.attention.data(), w.attention_output.data(),
                   t.branch.data(), rows, c.hidden, c.query_heads * c.head_dim,
@@ -298,7 +321,7 @@ TextOutput TextDecoder::Forward(
                     c.hidden, c.epsilon, stream);
     observe("norm2", t.norm.data(), c.hidden);
     if (w.sparse)
-      Moe(c, w, t, s.blas, rows, stream);
+      Moe(c, w, t, s.blas, rows, stream, observer, prefix);
     else
       FeedForward(t.norm.data(), w.gate.data(), w.up.data(), w.down.data(),
                   t.branch.data(), rows, w.intermediate, c.hidden, s.blas, t,
@@ -307,14 +330,15 @@ TextOutput TextDecoder::Forward(
     native::Add(s.state.data(), t.branch.data(), s.state.data(),
                 rows * c.hidden, 1.F, stream);
     if (observer)
-      observer(prefix, s.state.data(), rows, c.hidden);
+      observer(prefix, s.state.data(), rows, c.hidden, ObservationDtype::kBf16);
     if (after_layer)
       after_layer(i);
   }
   native::RmsNorm(s.state.data(), s.final_norm.data(), s.normalized.data(),
                   rows, c.hidden, c.epsilon, stream);
   if (observer)
-    observer("text.final", s.normalized.data(), rows, c.hidden);
+    observer("text.final", s.normalized.data(), rows, c.hidden,
+             ObservationDtype::kBf16);
   const auto* projection =
       static_cast<const std::uint16_t*>(s.normalized.data());
   if (!all_logits)

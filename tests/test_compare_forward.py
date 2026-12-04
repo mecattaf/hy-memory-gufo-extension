@@ -31,6 +31,8 @@ class ComparisonMetrics(unittest.TestCase):
         if dtype == "BF16":
             # Test values are exact BF16 numbers; truncation loses no bits.
             (values.view(np.uint32) >> 16).astype("<u2").tofile(self.directory / file)
+        elif dtype == "U32":
+            values.astype("<u4").tofile(self.directory / file)
         else:
             values.astype("<f4").tofile(self.directory / file)
         return COMPARE.RawStage(self.directory, {
@@ -80,6 +82,31 @@ class ComparisonMetrics(unittest.TestCase):
         self.assertEqual(distribution["padded_logits_excluded"], 1)
         self.assertEqual(distribution["mean_kl_reference_to_native_nats"], 0)
         self.assertEqual(distribution["top1_equal_rows"], 1)
+
+    def test_integer_ids_preserve_exact_values(self):
+        native = self.stage("native_ids", [[0, 127]], "U32")
+        teacher = self.stage("teacher_ids", [[0, 127]])
+        result = COMPARE.compare_values(native, teacher, logits=False)
+        self.assertEqual(result["bitwise_f32_mismatches"], 0)
+
+    def test_routing_weights_align_by_expert_id(self):
+        native_ids = self.stage("native_ids", [[7, 2]], "U32")
+        teacher_ids = self.stage("teacher_ids", [[2, 7]])
+        native_weights = self.stage("native_weights", [[0.25, 0.75]])
+        teacher_weights = self.stage("teacher_weights", [[0.75, 0.25]])
+        def metadata(stage):
+            return {"file": stage.path.name, "rows": stage.rows,
+                    "width": stage.width, "dtype": stage.dtype}
+        result = COMPARE.compare_routing(self.directory, self.directory, {
+            "text.block.0.router.ids": metadata(native_ids),
+            "text.block.0.router.weights": metadata(native_weights),
+        }, {
+            "text.block.0.router.ids": metadata(teacher_ids),
+            "text.block.0.router.weights": metadata(teacher_weights),
+        })[0]
+        self.assertEqual(result["selected_expert_sets_equal_rows"], 1)
+        self.assertEqual(result["selected_expert_order_equal_rows"], 0)
+        self.assertEqual(result["aligned_weight_mismatches"], 0)
 
 
 if __name__ == "__main__":

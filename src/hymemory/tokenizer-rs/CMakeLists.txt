@@ -1,12 +1,13 @@
 # Parent: add_subdirectory(src/hymemory/tokenizer-rs), then link
 # hymemory_hf_tokenizer together with tokenizer.cpp and gufo_ext_runtime.
-# Prepare Cargo.lock dependencies explicitly before configure (or set
-# CARGO_HOME to Nix's vendored dependency tree). Build never downloads.
+# Cargo may fetch only the readable crate sources pinned by Cargo.lock.
+# --locked rejects lockfile changes and Cargo verifies every crate checksum.
+# Nix supplies a vendored source replacement and [net] offline=true, unchanged.
 find_program(HYMEMORY_CARGO cargo REQUIRED)
 find_program(HYMEMORY_RUSTC rustc REQUIRED)
 set(_hymemory_cargo_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo")
 set(_hymemory_tokenizer_archive "${_hymemory_cargo_dir}/release/libhymemory_tokenizer.a")
-set(_hymemory_cargo_flags --frozen)
+set(_hymemory_cargo_flags --locked)
 add_custom_command(
   OUTPUT "${_hymemory_tokenizer_archive}"
   COMMAND "${CMAKE_COMMAND}" -E env CARGO_TARGET_DIR=${_hymemory_cargo_dir}

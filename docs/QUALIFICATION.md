@@ -17,8 +17,26 @@ source qualification must be repeated on the artifact proposed for review.
 | Check | Observed result | Scope |
 | --- | --- | --- |
 | Model metadata | Pass: one original config and 40 incompatible mutations rejected | Weight-free graph, type, token, routing, RoPE and precision-profile validation |
+| Loader integration follow-up | Pass: seven checks using tiny real safetensors shards | BF16/FP32 payload/layout, inventory/missing tensors, duplicate names, traversal and payload extent rejection; no model/GPU required |
+| Tokenizer | Pass: 22 encoding and 11 template cases plus native request negative controls | Pinned tokenizer/Jinja comparison; model numerical fidelity is separate |
 | Native operator test | Pass: routing, weighted BF16 accumulation and eager causal GQA | Small real-GPU cases against independent CPU formulas; not a full-checkpoint parity result |
 | Component cache | Pass: all 11 checks | Real GPU KV/frontier bytes, reversed transfer pieces, incomplete restore, failure latch/reset, repeated restore, slot state isolation, geometry/position rejection and mutation guards |
+
+A fresh-cache installation through the real module installer also passes:
+`CARGO_HOME` was asserted absent and then created empty, native Cargo
+`--locked` fetched 84 source archives for the Linux build, the tokenizer
+compiled, and Gufo reported the extension installed and ready. The 95-package
+lockfile additionally includes other-target dependencies. The source digest,
+module SHA-256, Cargo lock/CMake hashes and scope are retained with the report.
+A separate negative control changes the local crate version without updating
+`Cargo.lock`; native `cargo metadata --locked --offline` exits 101 and refuses
+the lock update before compilation. All 95 original dependency archives also
+match their lockfile SHA-256 values, and the complete notice inventory matches
+its installed license bundle hash.
+
+This was a local-path dependency test, with no GPU devices exposed. The local
+source copy included untracked development files; it is not the final clean
+public-revision installation required for registry submission.
 
 A follow-up cache fixture also overwrites the first slot's actual KV/frontier
 buffers before rechecking the second slot. That stronger isolation check

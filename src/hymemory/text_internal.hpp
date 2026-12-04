@@ -72,15 +72,15 @@ struct LayerWeights {
   native::DeviceBuffer query, key, value, attention_output, query_norm,
       key_norm;
   native::DeviceBuffer gate, up, down;
-  native::DeviceBuffer router, expert_bias, expert_gate, expert_up, expert_down;
+  native::DeviceBuffer router, expert_bias, expert_gate_up, expert_down;
   std::size_t intermediate = 0;
   bool sparse = false;
   std::size_t Bytes() const noexcept {
     return input_norm.size() + post_norm.size() + query.size() + key.size() +
            value.size() + attention_output.size() + query_norm.size() +
            key_norm.size() + gate.size() + up.size() + down.size() +
-           router.size() + expert_bias.size() + expert_gate.size() +
-           expert_up.size() + expert_down.size();
+           router.size() + expert_bias.size() + expert_gate_up.size() +
+           expert_down.size();
   }
 };
 inline LayerWeights LoadLayer(const TensorLookup& source,
@@ -113,26 +113,29 @@ inline LayerWeights LoadLayer(const TensorLookup& source,
     w.expert_bias =
         LoadFloat(source, prefix + ".mlp.expert_bias", {c.experts}, true);
     const auto expert_bytes = c.expert_intermediate * c.hidden * 2;
-    w.expert_gate.Resize(c.experts * expert_bytes);
-    w.expert_up.Resize(c.experts * expert_bytes);
+    w.expert_gate_up.Resize(c.experts * expert_bytes * 2);
     w.expert_down.Resize(c.experts * expert_bytes);
     for (std::size_t expert = 0; expert < c.experts; ++expert) {
       const auto p = prefix + ".mlp.experts." + std::to_string(expert);
       for (auto [suffix, destination] :
-           {std::pair{".gate_proj.weight", w.expert_gate.data()},
-            std::pair{".up_proj.weight", w.expert_up.data()},
-            std::pair{".down_proj.weight", w.expert_down.data()}}) {
+           {std::pair{".gate_proj.weight",
+                      static_cast<std::byte*>(w.expert_gate_up.data()) +
+                          expert * expert_bytes * 2},
+            std::pair{".up_proj.weight",
+                      static_cast<std::byte*>(w.expert_gate_up.data()) +
+                          (expert * 2 + 1) * expert_bytes},
+            std::pair{".down_proj.weight",
+                      static_cast<std::byte*>(w.expert_down.data()) +
+                          expert * expert_bytes}}) {
         const auto tensor =
             suffix == std::string_view(".down_proj.weight")
                 ? Require(source, p + suffix, {c.hidden, c.expert_intermediate},
                           gufo::safetensors::Dtype::kBF16)
                 : Require(source, p + suffix, {c.expert_intermediate, c.hidden},
                           gufo::safetensors::Dtype::kBF16);
-        native::Check(
-            hipMemcpy(
-                static_cast<std::byte*>(destination) + expert * expert_bytes,
-                tensor.bytes.data(), expert_bytes, hipMemcpyHostToDevice),
-            "upload Hy-Memory routed expert");
+        native::Check(hipMemcpy(destination, tensor.bytes.data(), expert_bytes,
+                                hipMemcpyHostToDevice),
+                      "upload Hy-Memory routed expert");
       }
     }
   }
@@ -153,7 +156,7 @@ struct LayerScratch {
     value.Resize(rows * c.key_heads * c.head_dim * 2);
     attention.Resize(rows * c.query_heads * c.head_dim * 2);
     branch.Resize(rows * c.hidden * 2);
-    gate.Resize(rows * std::max(c.intermediate, c.expert_intermediate) * 2);
+    gate.Resize(rows * std::max(c.intermediate, 2 * c.expert_intermediate) * 2);
     up.Resize(rows * std::max(c.intermediate, c.expert_intermediate) * 2);
     float_input.Resize(rows * c.hidden * 4);
     router_logits.Resize(rows * c.experts * 4);
@@ -184,7 +187,9 @@ struct LayerScratch {
     per_row = ScratchAdd(per_row, ScratchMultiply(c.key_heads * c.head_dim, 4));
     per_row = ScratchAdd(
         per_row,
-        ScratchMultiply(std::max(c.intermediate, c.expert_intermediate), 4));
+        ScratchMultiply(std::max(c.intermediate, 2 * c.expert_intermediate) +
+                            std::max(c.intermediate, c.expert_intermediate),
+                        2));
     per_row = ScratchAdd(per_row, ScratchMultiply(c.experts, 4));
     per_row = ScratchAdd(per_row, ScratchMultiply(c.experts_per_token, 16));
     return ScratchMultiply(rows, per_row);
