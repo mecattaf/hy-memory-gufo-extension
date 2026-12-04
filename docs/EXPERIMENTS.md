@@ -146,9 +146,10 @@ test verifies the largest legal 1D grid, the exact `2^32` boundary, the
 Other 1D wrappers reject oversized axes. Every custom kernel launch now
 checks its immediate HIP status; execution remains asynchronous.
 
-This establishes the runtime bound and index-coverage fix. Equality against
-the frozen 16,384-token teacher remains the separate GPU acceptance gate;
-no tolerance or oracle arithmetic was changed.
+The actual GPU acceptance gate then passed: all four full hidden states and
+last-token logits match the unchanged 16,384-token teacher bit for bit. This
+confirms the rejected scale/mask launch caused the failure; the existing Lt
+layout works at this size. No tolerance or oracle arithmetic was changed.
 
 ## Cached decoding
 
@@ -186,8 +187,11 @@ checks pass with freshly linked binaries. Native math source SHA-256 is
 the captured eval binary is
 `102b9b02b5b9150264c91ff4f9f4fae597d01bc0dad7139c56b6ef3892564ef5`.
 The same explicit 80 MiB workspace serves all Lt operations; no new GPU
-scratch or ordinary BLAS handle is needed. Full-model EOS replay and the
-remaining context gates are separate qualification work.
+scratch or ordinary BLAS handle is needed. The later frozen source
+`174b824` passes all 237 generated IDs across the five complete cases,
+including actual EOS, and its full-model 100-token forward matches all 51
+stages and 12,083,200 logits. The first-two-layer 16k gate and installed-module
+HTTP suite are recorded separately in [QUALIFICATION.md](QUALIFICATION.md).
 
 ## Full-model startup
 
@@ -213,12 +217,15 @@ router conversion are preserved. Queued uploads drain before local or
 member destination buffers unwind on failure; a failed drain is reported
 without replacing the original exception.
 
-The candidate source library and both native probes compile. CPU validation
-passes the original configuration, 40 incompatible-config mutations and eight loader
-checks, including agreement between mapped tensor bytes and the native
-uploader's retained file handle/range. GPU loading, numerical fidelity,
-failure-path execution and installed-module serving remain pending for this
-candidate. This is not yet evidence that the native pipeline resolves the
-observed completion-signal stall. The documented native
-`HSA_ENABLE_SDMA=0` control is a separate process diagnostic, not a silently
-applied default or a change to the reference arithmetic.
+CPU validation passes the original configuration, 40 incompatible-config
+mutations and eight loader checks, including agreement between mapped tensor
+bytes and the native uploader's retained file handle/range. Subsequent
+full-checkpoint native runs and both installed-module HTTP server starts
+loaded successfully through this pipeline. Their exact numerical and serving
+results are recorded in [QUALIFICATION.md](QUALIFICATION.md); startup times
+from these correctness runs are not cold-cache speed measurements.
+
+The documented native `HSA_ENABLE_SDMA=0` control remained a separate process
+diagnostic. It was not applied as a default or used to change the reference
+arithmetic. Failed startup and long-context experiments remain distinguishable
+from the qualified source and binaries.

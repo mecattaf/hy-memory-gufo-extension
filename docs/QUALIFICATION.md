@@ -5,8 +5,42 @@ Target: Gufo v0.39.0, commit
 on Linux x86-64 AMD Strix Halo (`gfx1151`). The model revision is
 `64a460a94d5498b7316fb02395c72d01c47a7347`.
 
-The source is being implemented. No quality, speed or complete serving
-qualification is claimed until the corresponding evidence below is recorded.
+Numerical and serving checks pass for the frozen source and module below.
+This establishes implementation fidelity and serving behavior. Memory quality
+and speed comparisons remain separate; no superiority claim is made.
+
+## Frozen implementation result (2026-12-04)
+
+Source commit: `174b824ca2bef801e6e452e1fac7bc5d3f5062fa`.
+The [compact evidence record](artifacts/qualification-174b824.json) names the
+exact source archive, native probes, installed module and reference versions.
+Its numerical checks use the unchanged Transformers eager arithmetic after
+the documented checkpoint shape/key compatibility adaptation.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Full-model forward | Bit-for-bit exact across 51 stages and all 12,083,200 logits | 100 input tokens, all 48 layers; original BF16 checkpoint |
+| Complete greedy generation | All 237 generated IDs, five actual EOS stops, input IDs, rendered prompts and decoded answers exact | Five frozen independent cases; output fidelity, not a memory-quality score |
+| Long-context forward | Four full hidden states and last-token logits bit-for-bit exact | 16,384 tokens, first two layers; not a full-48-layer eager-reference claim at that length |
+| Native operators and state | Frozen Torch fixture and all 11 session/cache checks pass | Fresh binaries from the frozen production source |
+| Installed module HTTP | All 34 checks pass | Five reference answers, SSE, neutral/default reasoning, greedy/seeded replay, JSON schema, concurrent isolation, cancellation/retry, six-turn replay and disk restart |
+
+The HTTP suite used context 4,096 and two independent sessions with serial
+execution width one. The restarted server restored all 52 prompt tokens from
+disk with zero prefill tokens and the exact answer. Cancellation was observed
+after real output, then the retry matched. Complete native logs were retained;
+both owned servers shut down on SIGTERM, with no crash lines or coredumps in
+the measured UTC interval.
+
+HTTP completion counts exclude EOS, while the native correctness probe
+retains the actual terminal token: the five counts are respectively
+67/46/55/35/29 and 68/47/56/36/30. Identical decoded text alone was never
+accepted as strict token parity.
+
+The installed module's 79 source files match the clean Git archive. Its SDK
+profile and declared dependencies were checked independently without GPU
+access. The immutable public-Git installation is a separate publication gate;
+the recorded Nix path installation does not claim native Git revision metadata.
 
 ## Early bounded results (2026-12-04)
 
@@ -39,8 +73,8 @@ source copy included untracked development files; it is not the final clean
 public-revision installation required for registry submission.
 
 A follow-up cache fixture also overwrites the first slot's actual KV/frontier
-buffers before rechecking the second slot. That stronger isolation check
-awaits the final source rebuild and run.
+buffers before rechecking the second slot. The later frozen-source rebuild
+includes this stronger isolation check and passes all 11 tests above.
 
 All three binaries ran through a private runtime using `runtime-test`. These
 results do not establish full-model numerical agreement, complete generation,
@@ -101,8 +135,18 @@ prompt IDs, settings, complete generated IDs, stop reason, reference revision,
 binary digest and source revision. Timings gathered while observing every
 stage are correctness evidence, not headline speed measurements.
 
-## Release record
+## Reproduce the checks
 
-Pending. Replace this section with the actual commands and compact results
-from the qualified release. Keep failed experiments and earlier unqualified
-runs distinguishable from the final source and binary.
+Build the declared tests with the matching Gufo development environment and
+run them on the target GPU in an isolated runtime. Model-dependent probes
+accept an explicit checkpoint directory; the independent teacher capture is
+`tools/capture_reference.py`. Compare raw tensors with
+`tools/compare_forward.py` and complete generations with
+`tools/compare_generation.py`. The production serving checks use
+`tools/serving_check.py` against an installed module and the unchanged
+`tests/fixtures/generation-reference.json`.
+
+The compact record reports measured results rather than embedding private
+paths or raw machine logs. Publication notes and the registry submission must
+name their exact public revision and native installation digest. Earlier
+failures remain described in [EXPERIMENTS.md](EXPERIMENTS.md).

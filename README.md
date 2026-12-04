@@ -4,9 +4,11 @@ Native Tencent [Hy-Memory-30B-A3B](https://huggingface.co/tencent/Hy-Memory-30B-
 text generation on AMD Strix Halo (`gfx1151`), using the original BF16
 safetensors checkpoint. No weight quantization or Python serving process.
 
-Development status: the extension builds and installs against Gufo 0.39.0,
-API 0.3.65. Full-model numerical and serving qualification is in progress.
-It has not yet been submitted to the reviewed extension registry.
+The implementation passes numerical and serving checks against Gufo 0.39.0,
+API 0.3.65: complete BF16 reference generations, all 48 layers on a bounded
+forward capture, and 34 HTTP/cache checks. It uses the GPU; no NPU is
+required. Memory quality and performance comparisons are separate work.
+Registry submission is being prepared; it is not yet a reviewed extension.
 
 ## Install and serve
 

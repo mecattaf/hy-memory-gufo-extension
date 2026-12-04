@@ -1,0 +1,688 @@
+{
+  "schema": "hymemory.public-qualification.v1",
+  "date": "2026-12-04",
+  "scope": "Implementation fidelity and serving qualification; no memory-quality or speed superiority claim.",
+  "source_revision": "174b824ca2bef801e6e452e1fac7bc5d3f5062fa",
+  "source_archive_sha256": "2e7562a97a04b315032d8333b0d869d0f9dbba741b6c5c31a2c283445d3c4339",
+  "model": {
+    "repository": "tencent/Hy-Memory-30B-A3B",
+    "revision": "64a460a94d5498b7316fb02395c72d01c47a7347",
+    "weights": "Original BF16 safetensors, original FP32 router correction bias"
+  },
+  "target": {
+    "platform": "Linux x86_64",
+    "gpu": "AMD Strix Halo gfx1151",
+    "npu_required": false,
+    "gufo_version": "0.39.0",
+    "gufo_revision": "ca42c1761cc900cd823961e58d9c02ee9bf86133",
+    "extension_api": "0.3.65"
+  },
+  "reference": {
+    "torch": "2.13.0+rocm10.1.0",
+    "torch_git_revision": "a8ec1f47c5b233927bf23f5cd8f68db3475af226",
+    "transformers": "5.23.0",
+    "model_source_sha256": "be3ad5370ee840e56c1943331f223403eb9bc89f67d959481b59e03834dddfc8",
+    "adaptation": "Checkpoint shape/key compatibility only; expert width768; unchanged eager arithmetic.",
+    "generation_fixture_sha256": "c768b6b9ad5865126ee5e5265a48ee07cc61aeb207ce78a88ea2b305db49cffa"
+  },
+  "native_probe_identity": {
+    "binary_sha256": {
+      "eval-2d-launch-v5": "b6f3b39ad9a30564552fc8a51c57a89ce4971c97362166ae139e46aa9b79b467",
+      "runner-2d-launch-v5": "3ec1e918cefd3423880e6fb809ed0813baeeb0581ed2f5b71cc5dbfcc00052d0"
+    },
+    "source_sha256": {
+      "src/hymemory/native_ops.hip": "e85db3ea3c43acb1ac428933736ec825fc510b4e86fc6209525819f718735e09",
+      "src/hymemory/launch_geometry.hpp": "e0d49e8222bebba67e841b9c4ebecee4643b88d0bf66d498038e88ea8a666216",
+      "src/hymemory/text.hip": "cde19f3b29f9611d027914fb3ca7d820cae924465f167055fba32c11d6bb7b7b",
+      "src/hymemory/native_ops.hpp": "97295883455cb53bed134f2abde8b806eadd06bd0f0c232e3ce842cef1a549db",
+      "src/hymemory/text.hpp": "b6f5a3e1d273573994cf597d189e0d05071f8a6229601c5bf4bdc12fb9ee7973",
+      "tools/eval_probe.cpp": "55c51e640f95a0d00553138365cf71e26aeb7f78f929d9ca7a5dca55e5b162b3"
+    }
+  },
+  "full_48_layer_100_token_forward": {
+    "input_ids_match": true,
+    "compared_stages": 51,
+    "max_absolute_error": 0,
+    "numeric_mismatches": 0,
+    "bitwise_f32_mismatches": 0,
+    "nonfinite_values": 0,
+    "stages": [
+      {
+        "name": "text.embedding",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.0",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.1",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.2",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.3",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.4",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.5",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.6",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.7",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.8",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.9",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.10",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.11",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.12",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.13",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.14",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.15",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.16",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.17",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.18",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.19",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.20",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.21",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.22",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.23",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.24",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.25",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.26",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.27",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.28",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.29",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.30",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.31",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.32",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.33",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.34",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.35",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.36",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.37",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.38",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.39",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.40",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.41",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.42",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.43",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.44",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.45",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.46",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.block.47",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.final",
+        "shape": [
+          100,
+          2048
+        ],
+        "elements": 204800
+      },
+      {
+        "name": "text.logits",
+        "shape": [
+          100,
+          120832
+        ],
+        "elements": 12083200
+      }
+    ]
+  },
+  "first_two_layer_16384_token_forward": {
+    "input_ids_match": true,
+    "compared_stages": 5,
+    "max_absolute_error": 0,
+    "numeric_mismatches": 0,
+    "bitwise_f32_mismatches": 0,
+    "nonfinite_values": 0,
+    "stages": [
+      {
+        "name": "text.embedding",
+        "shape": [
+          16384,
+          2048
+        ],
+        "elements": 33554432
+      },
+      {
+        "name": "text.block.0",
+        "shape": [
+          16384,
+          2048
+        ],
+        "elements": 33554432
+      },
+      {
+        "name": "text.block.1",
+        "shape": [
+          16384,
+          2048
+        ],
+        "elements": 33554432
+      },
+      {
+        "name": "text.final",
+        "shape": [
+          16384,
+          2048
+        ],
+        "elements": 33554432
+      },
+      {
+        "name": "text.logits",
+        "shape": [
+          1,
+          120832
+        ],
+        "elements": 120832
+      }
+    ]
+  },
+  "generation": {
+    "status": "pass",
+    "generated_ids_including_actual_eos": 237,
+    "native_capture_sha256": "537a63385242ad1c6441161e17432d955f560d1cbbd9a30db006ea186df3a64f",
+    "cases": [
+      {
+        "name": "quickstart",
+        "checks": {
+          "complete_case": true,
+          "case_identity": true,
+          "input_ids": true,
+          "rendered_prompt": true,
+          "generated_ids_including_eos": true,
+          "actual_terminal_eos": true,
+          "decoded_output": true
+        },
+        "status": "pass",
+        "expected_ids_including_eos": 68,
+        "actual_ids_including_eos": 68,
+        "first_id_difference": null
+      },
+      {
+        "name": "temporal-update",
+        "checks": {
+          "complete_case": true,
+          "case_identity": true,
+          "input_ids": true,
+          "rendered_prompt": true,
+          "generated_ids_including_eos": true,
+          "actual_terminal_eos": true,
+          "decoded_output": true
+        },
+        "status": "pass",
+        "expected_ids_including_eos": 47,
+        "actual_ids_including_eos": 47,
+        "first_id_difference": null
+      },
+      {
+        "name": "no-inference",
+        "checks": {
+          "complete_case": true,
+          "case_identity": true,
+          "input_ids": true,
+          "rendered_prompt": true,
+          "generated_ids_including_eos": true,
+          "actual_terminal_eos": true,
+          "decoded_output": true
+        },
+        "status": "pass",
+        "expected_ids_including_eos": 56,
+        "actual_ids_including_eos": 56,
+        "first_id_difference": null
+      },
+      {
+        "name": "multilingual",
+        "checks": {
+          "complete_case": true,
+          "case_identity": true,
+          "input_ids": true,
+          "rendered_prompt": true,
+          "generated_ids_including_eos": true,
+          "actual_terminal_eos": true,
+          "decoded_output": true
+        },
+        "status": "pass",
+        "expected_ids_including_eos": 36,
+        "actual_ids_including_eos": 36,
+        "first_id_difference": null
+      },
+      {
+        "name": "multiturn",
+        "checks": {
+          "complete_case": true,
+          "case_identity": true,
+          "input_ids": true,
+          "rendered_prompt": true,
+          "generated_ids_including_eos": true,
+          "actual_terminal_eos": true,
+          "decoded_output": true
+        },
+        "status": "pass",
+        "expected_ids_including_eos": 30,
+        "actual_ids_including_eos": 30,
+        "first_id_difference": null
+      }
+    ]
+  },
+  "regressions": [
+    {
+      "name": "frozen_torch_operators",
+      "status": "pass",
+      "binary_sha256": "4e3a758d1135c408ab3d9bff02f1ab103068d29e5b5d1c633bd1139fcc2e0e3f"
+    },
+    {
+      "name": "session_cache",
+      "status": "pass",
+      "count": 11,
+      "binary_sha256": "de07198d9b56af0e3ccf3a5208ddad23026fd169227bacdcdb38b66d79c9da5d"
+    },
+    {
+      "name": "launch_geometry",
+      "status": "pass",
+      "binary_sha256": "26e1ea7892c99ce66c72a7835128ad7eb0fb8f3427523f8904e98cc3698d8dfa"
+    }
+  ],
+  "installed_module": {
+    "source_kind": "path",
+    "native_source_digest": "a598a47d98a956b969ced30b3ffa3606b7c9d48c633804d2abf3c389ec98de0f",
+    "module_sha256": "f79b201113673772cbdd20ca9686bdc776dadd5efcc6b9f9a15e7a3aeb80700d",
+    "sdk_profile_sha256": "860e93487b4bf059bae6a6963e215d76c854b679010630944c099168d83bac97",
+    "build_identity": "45b3e8bc829333bec6245c82fd62f2a30278d60684b29daed7d9f60fe35400d9",
+    "source_files_matching_archive": 79,
+    "git_revision_provenance": "External immutable Git archive receipt; native path-install revision is empty."
+  },
+  "http": {
+    "status": "pass",
+    "checks_passed": 34,
+    "checks": {
+      "model_discovery": true,
+      "cold_request_executed": true,
+      "unchanged_retry_exact": true,
+      "unchanged_retry_reuses_whole_prompt": true,
+      "explicit_no_reasoning_matches_default": true,
+      "explicit_cache_bypass_recomputes_exactly": true,
+      "greedy_stream_nonstream_exact": true,
+      "different_input_not_reused": true,
+      "interleaved_requests_isolated": true,
+      "advertised_serial_execution_width": true,
+      "unsupported_tools_rejected": true,
+      "recovery_after_invalid_input_exact": true,
+      "reference_quickstart_content_exact": true,
+      "reference_quickstart_stopped": true,
+      "reference_temporal-update_content_exact": true,
+      "reference_temporal-update_stopped": true,
+      "reference_no-inference_content_exact": true,
+      "reference_no-inference_stopped": true,
+      "reference_multilingual_content_exact": true,
+      "reference_multilingual_stopped": true,
+      "reference_multiturn_content_exact": true,
+      "reference_multiturn_stopped": true,
+      "sampled_json_schema": true,
+      "stream_nonstream_seeded_replay_exact": true,
+      "stream_interrupted_after_executing_output": true,
+      "server_observed_execution_cancellation": true,
+      "cancelled_request_stopped_before_limit": true,
+      "retry_after_cancel_exact": true,
+      "six_turn_greedy_seeded_replay": true,
+      "six_turn_greedy_mixed_stop_boundaries": true,
+      "six_turn_sampled_seeded_replay": true,
+      "six_turn_sampled_mixed_stop_boundaries": true,
+      "restart_disk_restore_exact": true,
+      "restart_reuses_disk_whole_prompt": true
+    },
+    "context": 4096,
+    "sessions": 2,
+    "execution_width": 1,
+    "completion_counts_excluding_eos": [
+      67,
+      46,
+      55,
+      35,
+      29
+    ],
+    "disk_restart": {
+      "prompt_tokens_restored": 52,
+      "prefill_tokens": 0,
+      "output_exact": true
+    },
+    "runtime_isolation": true,
+    "shutdown": "Both owned servers observed SIGTERM shutdown; no crash log lines or coredumps in measured UTC interval."
+  },
+  "limits": [
+    "The16k independent eager reference contains two layers, not all48.",
+    "HTTP API evidence compares complete text and stop; raw generated-ID evidence comes from native correctness probes.",
+    "Sampled replay is within the same runtime; no cross-engine RNG equality claim.",
+    "Historical Q8 and Gufo Hy4 memory-quality/performance comparisons remain separate.",
+    "Immutable public Git URL installation is a separate publication gate."
+  ]
+}
