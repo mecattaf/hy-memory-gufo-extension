@@ -3,6 +3,17 @@
 This extension uses the Apache-2.0 license. Model weights remain separately
 distributed by Tencent under Apache-2.0; this repository contains no weights.
 
+Model license check: at the pinned revision
+`64a460a94d5498b7316fb02395c72d01c47a7347`,
+`tencent/Hy-Memory-30B-A3B/LICENSE` (9,676 bytes, SHA-256
+`a3927ec9759fe47b8b1895ce05b2fa2ee5ec09efd8edbc02267957789241583c`, pinned in
+`models.lock.json` and installed with the weights) begins "Hy-Memory-30B-A3B
+is licensed under Apache-2.0. Hy-Memory-30B-A3B does not impose any additional
+restrictions beyond those specified in the license.", followed by the Apache
+License 2.0 text, and the model card front matter declares
+`license: apache-2.0`. It is not a Tencent community license, so
+`extension.json` lists `apache-2.0`. Checked 2026-12-09.
+
 The safetensors loader, session adapter, tokenizer bridge and runner contracts
 are adapted from mecattaf/granite-gufo-extension (Apache-2.0). Their original
 implementation was developed against Gufo 0.39.0. Changes here remove image and

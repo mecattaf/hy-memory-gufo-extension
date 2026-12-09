@@ -9,8 +9,8 @@ module in [QUALIFICATION.md](docs/QUALIFICATION.md): exact BF16 reference
 comparisons and HTTP/cache checks. It uses the GPU; no NPU is required.
 The [eight-case BF16/Q8 evaluation](docs/EVALUATION.md) records memory-writing
 results separately from implementation fidelity.
-The [registry submission](https://github.com/gufo-org/gufo-extension/pull/45)
-is open for review; the extension has not yet been accepted into the catalog.
+The registry accepted 0.1.1 ([gufo-org/gufo-extension#45](https://github.com/gufo-org/gufo-extension/pull/45));
+0.1.2 addresses that review's notes.
 
 ## Install and serve
 
@@ -98,8 +98,9 @@ header is included and `gufo::qwen_family` is not linked. `roc::hipblas` and
 
 Known to build:
 
-- Gufo 0.39.0, `ca42c1761cc900cd823961e58d9c02ee9bf86133`, API 0.3.65: source
-  and installed module ([QUALIFICATION.md](docs/QUALIFICATION.md)).
+- Gufo 0.39.0, `ca42c1761cc900cd823961e58d9c02ee9bf86133`, API 0.3.65: the
+  0.1.1 source and installed module ([QUALIFICATION.md](docs/QUALIFICATION.md)).
+  0.1.2 evidence is added there once its build and install checks pass.
 
 Check these headers when updating Gufo.
 
@@ -118,4 +119,5 @@ checkpoint loading. No server, registry or cache service is added around Gufo.
 
 Source is Apache-2.0; dependencies and adapted code are credited in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights remain
-separately licensed and distributed by Tencent.
+separately distributed by Tencent under Apache-2.0, verified against the
+LICENSE at the pinned revision (see THIRD_PARTY_NOTICES.md).
