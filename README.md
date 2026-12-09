@@ -39,9 +39,11 @@ The fetch step is the only crate download: exactly the 95 checksum-pinned
 crates.io archives in `Cargo.lock`, with no Git or path sources. Any Cargo
 1.78 or newer can run it. It fills `CARGO_HOME` (default `~/.cargo`), which
 the installer must also see. Configure and build use Cargo `--frozen`; they
-never fetch missing sources. Configure first checks offline with
-`cargo metadata --frozen`, which reads package manifests only, and stops with
-the fetch command if anything is missing. To install by registry name or URL,
+never fetch missing sources. Configure first reads `Cargo.lock` and checks
+that every locked crate is present in `CARGO_HOME` (files only, no process,
+the same check as the granite extension), and stops with the fetch command if
+anything is missing. A configured Cargo source replacement, such as Nix's
+vendored sources, skips this check. To install by registry name or URL,
 run the fetch step from a checkout of the same revision first. The `nix build`
 path needs no fetch step: it vendors the same lockfile and builds offline.
 This is build-time source preparation only; inference does not fetch files or

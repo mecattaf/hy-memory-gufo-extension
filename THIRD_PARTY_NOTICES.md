@@ -27,8 +27,8 @@ URLs and declared licenses are recorded in `docs/RUST-DEPENDENCIES.json`.
 Configure and build never download: Cargo runs with `--frozen`. Before an
 ordinary install, the README's explicit `cargo fetch --locked` step downloads
 exactly the checksum-pinned crates.io archives in Cargo.lock. Configure
-confirms offline with `cargo metadata --frozen` that every locked crate is
-present, which compiles nothing. The module build then compiles those crates
+reads `Cargo.lock` and checks that every locked crate archive is present in
+`CARGO_HOME`, which reads files only and launches no process. The module build then compiles those crates
 and runs their build scripts and proc-macros locally, offline. The Nix build
 uses its vendored source replacement with networking disabled. No crate
 downloads occur during inference.
