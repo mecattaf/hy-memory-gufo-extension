@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <gufo/ext/experimental/hip_utils.hpp>
+#include <cstdio>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -592,6 +592,17 @@ void LtCheck(hipblasStatus_t status, const char* operation) {
     throw std::runtime_error(std::string(operation) + ": hipBLASLt status " +
                              std::to_string(int(status)));
 }
+// Cleanup must not throw while another GPU failure unwinds; same output as
+// Gufo's experimental hip_utils helper.
+void LogCleanupError(hipError_t error) noexcept {
+  if (error != hipSuccess)
+    std::fprintf(stderr, "HIP cleanup failed: %s\n", hipGetErrorString(error));
+}
+void LogCleanupError(hipblasStatus_t error) noexcept {
+  if (error != HIPBLAS_STATUS_SUCCESS)
+    std::fprintf(stderr, "hipBLAS cleanup failed: %d\n",
+                 static_cast<int>(error));
+}
 }  // namespace
 
 void Check(hipError_t result, const char* operation) {
@@ -604,7 +615,7 @@ DeviceBuffer::DeviceBuffer(std::size_t bytes) {
 }
 DeviceBuffer::~DeviceBuffer() {
   if (data_)
-    gufo::hip::LogCleanupError(hipFree(data_));
+    LogCleanupError(hipFree(data_));
 }
 DeviceBuffer::DeviceBuffer(DeviceBuffer&& other) noexcept
     : data_(std::exchange(other.data_, nullptr)),
@@ -612,7 +623,7 @@ DeviceBuffer::DeviceBuffer(DeviceBuffer&& other) noexcept
 DeviceBuffer& DeviceBuffer::operator=(DeviceBuffer&& other) noexcept {
   if (this != &other) {
     if (data_)
-      gufo::hip::LogCleanupError(hipFree(data_));
+      LogCleanupError(hipFree(data_));
     data_ = std::exchange(other.data_, nullptr);
     bytes_ = std::exchange(other.bytes_, 0);
   }
@@ -846,13 +857,13 @@ struct Blas::Impl {
     hipblasLtMatmulAlgo_t algorithm{};
     ~Plan() {
       if (operation)
-        gufo::hip::LogCleanupError(hipblasLtMatmulDescDestroy(operation));
+        LogCleanupError(hipblasLtMatmulDescDestroy(operation));
       if (weight)
-        gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(weight));
+        LogCleanupError(hipblasLtMatrixLayoutDestroy(weight));
       if (input)
-        gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(input));
+        LogCleanupError(hipblasLtMatrixLayoutDestroy(input));
       if (output)
-        gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(output));
+        LogCleanupError(hipblasLtMatrixLayoutDestroy(output));
     }
   };
   hipblasLtHandle_t handle = nullptr;
@@ -869,7 +880,7 @@ struct Blas::Impl {
       LtCheck(hipblasLtCreate(&handle), "create Hy-Memory hipBLASLt handle");
     } catch (...) {
       if (handle)
-        gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
+        LogCleanupError(hipblasLtDestroy(handle));
       throw;
     }
   }
@@ -877,7 +888,7 @@ struct Blas::Impl {
     attention_plans.clear();
     plans.clear();
     if (handle)
-      gufo::hip::LogCleanupError(hipblasLtDestroy(handle));
+      LogCleanupError(hipblasLtDestroy(handle));
   }
   Plan& Resolve(std::size_t rows, std::size_t out, std::size_t in, bool fp32) {
     const auto key = std::make_tuple(rows, out, in, fp32);
@@ -912,7 +923,7 @@ struct Blas::Impl {
         preference, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &bytes,
         sizeof(bytes));
     if (status != HIPBLAS_STATUS_SUCCESS) {
-      gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+      LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
       LtCheck(status, "set Hy-Memory matmul workspace");
     }
     hipblasLtMatmulHeuristicResult_t result{};
@@ -920,7 +931,7 @@ struct Blas::Impl {
     const auto heuristic = hipblasLtMatmulAlgoGetHeuristic(
         handle, plan->operation, plan->weight, plan->input, plan->output,
         plan->output, preference, 1, &result, &returned);
-    gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+    LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
     LtCheck(heuristic, "select Hy-Memory matmul algorithm");
     if (returned != 1 || result.state != HIPBLAS_STATUS_SUCCESS)
       throw std::runtime_error(
@@ -988,7 +999,7 @@ struct Blas::Impl {
         preference, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &bytes,
         sizeof(bytes));
     if (status != HIPBLAS_STATUS_SUCCESS) {
-      gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+      LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
       LtCheck(status, "set Hy-Memory attention workspace");
     }
     // Pinned Torch ROCm bgemm requests one Lt heuristic with an 80 MiB
@@ -998,7 +1009,7 @@ struct Blas::Impl {
     const auto heuristic = hipblasLtMatmulAlgoGetHeuristic(
         handle, plan->operation, plan->weight, plan->input, plan->output,
         plan->output, preference, 1, &result, &returned);
-    gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+    LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
     LtCheck(heuristic, "select Hy-Memory attention algorithm");
     if (returned != 1 || result.state != HIPBLAS_STATUS_SUCCESS)
       throw std::runtime_error(

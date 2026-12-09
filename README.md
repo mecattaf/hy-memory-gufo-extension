@@ -76,6 +76,33 @@ builds. Gufo's manifest has no field for build tools, and on Linux its
 `packages` field resolves only pkg-config modules, so `extension.json` does not
 list these.
 
+## Gufo compatibility
+
+The `api_version` `>= 0.3.65` in `extension.json` is a floor only
+([gufo-org/gufo-extension#56](https://github.com/gufo-org/gufo-extension/issues/56)):
+the 0.3 minor must match the host's, and later 0.3 revisions only add promised
+API. The promise is source compatibility; rebuild the module for each Gufo.
+These included headers are outside that promise and may change without a
+record:
+
+| Header | Used for | Sources |
+| --- | --- | --- |
+| `<gufo/ext/experimental/weight_upload.hpp>` | `gufo::hip::WeightUpload` | `src/hymemory/text_internal.hpp`, `text.hip` |
+| `<gufo/ext/experimental/state_memory.hpp>` | `gufo::mem::SessionState::Create`, the session-state allocation Gufo's `docs/extension-api.md` prescribes | `src/hymemory/session.hpp`, `session.cpp` |
+| `<gufo/ext/experimental/admission_query.hpp>` | `gufo::hip::QueryAdmissionMemory` | `src/hymemory/runner.cpp` |
+
+No promised equivalent exists in Gufo 0.39.0-0.41.0; 0.1.2 replaced
+`experimental/hip_utils.hpp` with a local cleanup logger. No `families/`
+header is included and `gufo::qwen_family` is not linked. `roc::hipblas` and
+`roc::hipblaslt` are SDK-found imported targets outside the API table.
+
+Known to build:
+
+- Gufo 0.39.0, `ca42c1761cc900cd823961e58d9c02ee9bf86133`, API 0.3.65: source
+  and installed module ([QUALIFICATION.md](docs/QUALIFICATION.md)).
+
+Check these headers when updating Gufo.
+
 ## Validation
 
 [QUALIFICATION.md](docs/QUALIFICATION.md) records the required checks and

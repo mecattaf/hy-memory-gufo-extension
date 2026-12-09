@@ -8,9 +8,9 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <gufo/ext/experimental/hip_utils.hpp>
 #include <iostream>
 #include <span>
 #include <stdexcept>
@@ -29,6 +29,12 @@ void Check(hipblasStatus_t status, const char* operation) {
   if (status != HIPBLAS_STATUS_SUCCESS)
     throw std::runtime_error(std::string(operation) + ": status " +
                              std::to_string(int(status)));
+}
+// Cleanup must not throw; same output as Gufo's experimental hip_utils helper.
+void LogCleanupError(hipblasStatus_t status) noexcept {
+  if (status != HIPBLAS_STATUS_SUCCESS)
+    std::fprintf(stderr, "hipBLAS cleanup failed: %d\n",
+                 static_cast<int>(status));
 }
 std::vector<Word> ReadTeacher(const std::filesystem::path& path,
                               std::size_t count) {
@@ -53,9 +59,9 @@ struct Handles {
   hipblasLtHandle_t lt = nullptr;
   ~Handles() {
     if (lt)
-      gufo::hip::LogCleanupError(hipblasLtDestroy(lt));
+      LogCleanupError(hipblasLtDestroy(lt));
     if (blas)
-      gufo::hip::LogCleanupError(hipblasDestroy(blas));
+      LogCleanupError(hipblasDestroy(blas));
   }
 };
 struct LtPlan {
@@ -64,15 +70,15 @@ struct LtPlan {
   hipblasLtMatmulPreference_t preference = nullptr;
   ~LtPlan() {
     if (preference)
-      gufo::hip::LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
+      LogCleanupError(hipblasLtMatmulPreferenceDestroy(preference));
     if (c)
-      gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(c));
+      LogCleanupError(hipblasLtMatrixLayoutDestroy(c));
     if (b)
-      gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(b));
+      LogCleanupError(hipblasLtMatrixLayoutDestroy(b));
     if (a)
-      gufo::hip::LogCleanupError(hipblasLtMatrixLayoutDestroy(a));
+      LogCleanupError(hipblasLtMatrixLayoutDestroy(a));
     if (operation)
-      gufo::hip::LogCleanupError(hipblasLtMatmulDescDestroy(operation));
+      LogCleanupError(hipblasLtMatmulDescDestroy(operation));
   }
 };
 void Layout(hipblasLtMatrixLayout_t* layout, std::size_t rows,

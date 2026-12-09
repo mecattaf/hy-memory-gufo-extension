@@ -12,8 +12,10 @@ results. Higher precision is not evidence of higher task accuracy by itself.
    distinguishable from the final results.
 2. Check new and changed C++ with the repository's `.clang-format`; validate
    `extension.json` and the model lock with Gufo's metadata and model-lock
-   tools. Confirm that every included Gufo header is public and every linked
-   library is declared.
+   tools. Confirm that every included Gufo header is public, and that any
+   experimental header is listed in the README's Gufo compatibility section.
+   Confirm that every linked library is declared; SDK-found CMake targets that
+   the manifest cannot declare belong in the README's Build requirements.
 3. Test the final public source through `gufo extension install <source>@<commit>`
    against the documented Gufo version, in a fresh extension directory. Run
    the explicit Cargo fetch step first, then install with networking

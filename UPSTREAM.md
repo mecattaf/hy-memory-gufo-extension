@@ -3,7 +3,8 @@
 Gufo 0.39.0, commit `ca42c1761cc900cd823961e58d9c02ee9bf86133`, supplies
 the public extension API, scheduler, sampler, state and cache implementations.
 This extension includes Gufo only through `<gufo/ext/...>` headers and declares
-the required API revision in `extension.json`.
+the required API revision in `extension.json`. Headers outside Gufo's source
+promise are listed in the README's Gufo compatibility section.
 
 The Apache-2.0 safetensors loader, CPU tokenizer/Jinja bridge, component cache
 adapter and runner scaffolding are adapted and modified from
