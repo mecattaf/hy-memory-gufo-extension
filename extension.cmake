@@ -14,6 +14,19 @@ gufo_extension_target(
     src/hymemory/runner.cpp
   LINK_LIBRARIES gufo_ext_runtime gufo_ext_core gufo_ext_hip hip::host roc::hipblas roc::hipblaslt
 )
+# The Gufo SDK's HIP build finds these ROCm CMake packages (find_package
+# hip/hipblas/hipblaslt); the manifest's packages field names only pkg-config
+# modules, so the imported targets are checked here at configure. A missing one
+# would otherwise fail only at generate time, with a generic CMake error.
+if(TARGET gufo_hymemory_hip)
+  foreach(_hymemory_rocm IN ITEMS hip::host roc::hipblas roc::hipblaslt)
+    if(NOT TARGET ${_hymemory_rocm})
+      message(FATAL_ERROR "hymemory: gufo_hymemory_hip links ${_hymemory_rocm}, "
+        "which this Gufo SDK did not provide. Install ROCm HIP, hipBLAS and "
+        "hipBLASLt and use a Gufo SDK whose HIP build found them.")
+    endif()
+  endforeach()
+endif()
 
 gufo_extension_target(
   NAME hymemory_tokenizer_test

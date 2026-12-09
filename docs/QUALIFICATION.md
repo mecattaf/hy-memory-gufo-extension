@@ -95,7 +95,9 @@ A separate negative control changes the local crate version without updating
 `Cargo.lock`; native `cargo metadata --locked --offline` exits 101 and refuses
 the lock update before compilation. All 95 original dependency archives also
 match their lockfile SHA-256 values, and the complete notice inventory matches
-its installed license bundle hash.
+its installed license bundle hash. Version 0.1.2 replaces this path: configure
+and build use `--frozen`, and an empty cache stops at configure with the
+README's fetch command.
 
 This was a local-path dependency test, with no GPU devices exposed. The local
 source copy included untracked development files; it is not the final clean

@@ -15,10 +15,12 @@ results. Higher precision is not evidence of higher task accuracy by itself.
    tools. Confirm that every included Gufo header is public and every linked
    library is declared.
 3. Test the final public source through `gufo extension install <source>@<commit>`
-   against the documented Gufo version, in a fresh extension directory. Verify
-   provider discovery, source/model licenses and applicable runtime data in the
-   installed artifact. Do not equate an in-tree development build with this
-   installation check.
+   against the documented Gufo version, in a fresh extension directory. Run
+   the explicit Cargo fetch step first, then install with networking
+   unavailable; a fresh empty `CARGO_HOME` must instead stop at configure with
+   the fetch message. Verify provider discovery, source/model licenses and
+   applicable runtime data in the installed artifact. Do not equate an in-tree
+   development build with this installation check.
 4. Check the source tree for weights, compiled artifacts, generated binary
    blobs, credentials, private paths and unrelated files. Runtime inference
    must have no network calls or child processes. Source dependencies must be

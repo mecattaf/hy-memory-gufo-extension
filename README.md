@@ -23,22 +23,30 @@ nix build
 ./result/bin/gufo serve llm --model hy-memory-30b-a3b --context 16384
 ```
 
-For an existing Gufo installation with a matching SDK:
+For an existing Gufo installation with a matching SDK, prepare the locked Rust
+sources explicitly, then install:
 
 ```sh
-gufo extension install . --yes
+# The pinned development shell supplies Cargo; this is the explicit fetch step.
+nix develop --command cargo fetch --locked --manifest-path src/hymemory/tokenizer-rs/Cargo.toml
+gufo extension install "$PWD" --yes
+gufo diagnose --section extensions --json
 gufo model install hy-memory-30b-a3b
 gufo serve llm --model hy-memory-30b-a3b --context 16384
 ```
 
-At extension installation, native Cargo can download the readable Rust source
-crates pinned by `Cargo.lock`; their published SHA-256 checksums are enforced
-and the lockfile cannot change. A fresh Cargo cache therefore works without a
-separate prefetch step. The Nix build keeps its pinned vendored sources and
-offline Cargo configuration. This is build-time source preparation only;
-inference does not fetch files or launch a Python process. The complete crate
-version/checksum/source/license inventory is in
-[RUST-DEPENDENCIES.json](docs/RUST-DEPENDENCIES.json).
+The fetch step is the only crate download: exactly the 95 checksum-pinned
+crates.io archives in `Cargo.lock`, with no Git or path sources. Any Cargo
+1.78 or newer can run it. It fills `CARGO_HOME` (default `~/.cargo`), which
+the installer must also see. Configure and build use Cargo `--frozen`; they
+never fetch missing sources. Configure first checks offline with
+`cargo metadata --frozen`, which reads package manifests only, and stops with
+the fetch command if anything is missing. To install by registry name or URL,
+run the fetch step from a checkout of the same revision first. The `nix build`
+path needs no fetch step: it vendors the same lockfile and builds offline.
+This is build-time source preparation only; inference does not fetch files or
+launch a Python process. The complete crate version/checksum/source/license
+inventory is in [RUST-DEPENDENCIES.json](docs/RUST-DEPENDENCIES.json).
 
 Model installation downloads about 60.1 GB. All model files are pinned by
 revision, size and SHA-256 in `models.lock.json`. Ordinary model weights retain
@@ -53,6 +61,20 @@ API. This is a text model; there are no image, tool-calling or trained MTP
 heads. The initial runner serializes model execution across independent
 sessions and uses whole-prompt prefill. Context admission includes attention
 scratch, so the model's positional limit is not a tested memory guarantee.
+
+## Build requirements
+
+- Cargo and rustc, Rust 1.88 or newer: the `rust-version` in
+  `src/hymemory/tokenizer-rs/Cargo.toml`. Rust 1.88.0 is the qualified
+  toolchain. Cargo 1.78 or newer reads the version 4 lockfile.
+- ROCm HIP, hipBLAS and hipBLASLt, as the imported targets `hip::host`,
+  `roc::hipblas` and `roc::hipblaslt` that the Gufo SDK's HIP build finds.
+
+Configure checks that cargo, rustc and the three ROCm targets exist, and stops
+with a message naming what is missing; Cargo enforces the Rust version when it
+builds. Gufo's manifest has no field for build tools, and on Linux its
+`packages` field resolves only pkg-config modules, so `extension.json` does not
+list these.
 
 ## Validation
 

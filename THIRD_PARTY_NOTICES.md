@@ -13,14 +13,20 @@ and MiniJinja 2.12.0 (Apache-2.0); Cargo.lock pins all transitive sources.
 No Python or Transformers runtime is linked into the extension.
 The complete transitive crate versions, original archive checksums, source
 URLs and declared licenses are recorded in `docs/RUST-DEPENDENCIES.json`.
-The ordinary module build may download those checksum-pinned readable source
-archives through native Cargo; `--locked` forbids lockfile changes. The Nix
-build uses its existing vendored source replacement with networking disabled.
-No crate downloads occur during inference.
+Configure and build never download: Cargo runs with `--frozen`. Before an
+ordinary install, the README's explicit `cargo fetch --locked` step downloads
+exactly the checksum-pinned crates.io archives in Cargo.lock. Configure
+confirms offline with `cargo metadata --frozen` that every locked crate is
+present, which compiles nothing. The module build then compiles those crates
+and runs their build scripts and proc-macros locally, offline. The Nix build
+uses its vendored source replacement with networking disabled. No crate
+downloads occur during inference.
 
-Gufo is distributed separately under its own MIT license. HIP and hipBLASLt
-are supplied by the host ROCm installation. Source provenance and arithmetic
-contracts are documented in docs/MODEL-CONTRACTS.md.
+Gufo is distributed separately under its own MIT license. HIP, hipBLAS and
+hipBLASLt are supplied by the host ROCm installation and found by the Gufo
+SDK's HIP build; extension.cmake stops at configure if hip::host, roc::hipblas
+or roc::hipblaslt is missing. Source provenance and arithmetic contracts are
+documented in docs/MODEL-CONTRACTS.md.
 
 RMS normalization reduction code incorporates PyTorch BSD-3-Clause material.
 The full notice is retained in third_party/pytorch-LICENSE and installed with
