@@ -33,6 +33,22 @@ and runs their build scripts and proc-macros locally, offline. The Nix build
 uses its vendored source replacement with networking disabled. No crate
 downloads occur during inference.
 
+On Linux x86-64, the module build runs code from 26 of these crates
+(`cargo metadata --frozen --filter-platform x86_64-unknown-linux-gnu`):
+
+- Build scripts: ahash 0.8.15, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21,
+  crossbeam-utils 0.8.23, esaxx-rs 0.1.10, getrandom 0.3.4, getrandom 0.4.3,
+  libc 0.2.191, onig_sys 69.9.3, proc-macro2 1.0.107, quote 1.0.47,
+  rayon-core 1.13.0, serde 1.0.229, serde_core 1.0.229, serde_json 1.0.145,
+  thiserror 2.0.21, zerocopy 0.8.66.
+- Proc-macros: darling_macro 0.20.11, derive_builder_macro 0.20.2,
+  macro_rules_attribute-proc_macro 0.2.3, monostate-impl 0.1.18, pastey 0.2.3,
+  serde_derive 1.0.229, thiserror-impl 2.0.21.
+- Both: paste 1.0.15, rustversion 1.0.23.
+
+The esaxx-rs and onig_sys build scripts compile their bundled C++ and C
+sources (esaxx and Oniguruma) with the `cc` crate.
+
 Gufo is distributed separately under its own MIT license. HIP, hipBLAS and
 hipBLASLt are supplied by the host ROCm installation and found by the Gufo
 SDK's HIP build; extension.cmake stops at configure if hip::host, roc::hipblas

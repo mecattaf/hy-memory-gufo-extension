@@ -9,6 +9,86 @@ Results below identify the source and artifact actually tested. Numerical
 fidelity, serving behavior and semantic memory quality are separate checks;
 no superiority claim is made.
 
+## Release 0.1.2 (2026-12-09)
+
+Tested source: commit `ee41e9269991b8c0d68a93f1c3c551538854786c`, 83 tracked
+files, Gufo source digest
+`sha256:2a76790ee6d8ee644597a3ef324f5c5976347f102ff15ee9d9f6799ce1765f10`.
+The commit that adds this section changes only `README.md`,
+`THIRD_PARTY_NOTICES.md` and this file, so the release revision has a
+different tree digest; the registry entry names that digest.
+
+Changes from 0.1.1 (`510621531346d37436ec277a2c2625134802a1cb`): Cargo
+`--frozen` behind an explicit `cargo fetch --locked` step and a file-only
+configure check of the fetched crates; configure checks for cargo, rustc,
+`hip::host`, `roc::hipblas` and `roc::hipblaslt`; and a local
+`LogCleanupError` in `native_ops.hip` and `tools/pv_probe.cpp` in place of
+`experimental/hip_utils.hpp`. No model math changed: `text.hip`, `runner.cpp`,
+`native_ops.hpp`, the tests, the probes other than `pv_probe.cpp`, and the
+comparison and serving tools are byte-identical to 0.1.1.
+
+Host: Gufo 0.39.0 from `flake.lock` (`ca42c1761cc900cd823961e58d9c02ee9bf86133`,
+API 0.3.65), Rust 1.88.0 (`rust-minimal-1.88.0`, found through the SDK's
+`profile.cmake`), AMD Strix Halo `gfx1151`. Both local model snapshots match
+all 57 files of `models.lock.json` by size and SHA-256 at revision
+`64a460a94d5498b7316fb02395c72d01c47a7347`.
+
+### Build and installation
+
+| Check | Result |
+| --- | --- |
+| `nix build .#modules`, `nix build` | Pass. The tokenizer builds with Cargo `--frozen` from the vendored lockfile. Modules `/nix/store/kf15gzvq9j36zzx43r8i3vdqhgn68n2z-gufo-hymemory-modules-0.1.2`, module SHA-256 `555e1676ec55a92162c9352d068512a58601e7ab0035d6675b3d393fbff032b7`. `gufo diagnose` reports `hy-memory-30b-a3b` available. |
+| Explicit fetch, then network-less path install | Pass, twice: with the SDK's Cargo 1.88.0, and as the README's literal `nix develop --command cargo fetch --locked ...`. Each fetch into an empty `CARGO_HOME` stored 95 crate archives and no Git checkouts. `gufo extension install` under `unshare -rn` then installed 0.1.2 with the digest above, the installed source equal to the 83 tracked files, and the provider available. Module SHA-256 `1e47157657f16bae9c2b427f781b0331df8423f4061730af42d57eef3e67fc6a` and `274e407dc10f203f7c890817b9b0655adb3fedaedc0efa5b6fc2791ba0b059c9`. |
+| Install from the public Git revision | Pass: `gufo extension install https://github.com/mecattaf/hy-memory-gufo-extension@ee41e9269991b8c0d68a93f1c3c551538854786c --yes` into a fresh extension directory, after the explicit fetch from a fresh clone of that revision. Networking stayed on for the Git fetch; Cargo ran `--frozen` and the 95 crate archives were unchanged afterwards. `installed.json` records kind `git`, that revision and the digest above; the installed source equals the clone; the provider is available. Module SHA-256 `ee02dd67f4478da605f83dbae95c0796e68008514c8a95fba109b7119eb740ed`. |
+| Empty `CARGO_HOME`, no network | Configure exits 1 at `tokenizer-rs/CMakeLists.txt:94`: "hymemory: 95 crates.io packages locked in Cargo.lock are not prepared in .../cargo/registry", a truncated crate list, and the fetch command with the SDK's cargo and rustc paths. Nothing compiled; `CARGO_HOME` stayed empty. |
+| Missing cargo or rustc | With `-DHYMEMORY_CARGO=/nonexistent/cargo` or `-DHYMEMORY_RUSTC=/nonexistent/rustc`, configure exits 1: "hymemory builds its tokenizer from Rust sources and needs cargo and rustc (Rust 1.88 or newer)", naming the variable. Nothing compiled. |
+| Missing ROCm target | The unmodified SDK already requires hip, hipBLAS and hipBLASLt, so this guard cannot fire there. With an SDK copy edited to drop `find_package(hipblaslt REQUIRED)`, configure stops at `extension.cmake:24`: "gufo_hymemory_hip links roc::hipblaslt, which this Gufo SDK did not provide". |
+| Cargo source replacement | With `vendored-sources` configured the crate check is skipped and configure passes. |
+| Cargo 1.100.1 fetch | The same 95 archives; `Cargo.lock` unchanged. |
+| Static checks | No `execute_process`, `FetchContent`, `file(DOWNLOAD)`, `install(CODE)` or `ExternalProject`. No `getenv`, socket or process calls in shipped sources; the Rust bridge uses no environment, network or process API. |
+| `clang-format` | `native_ops.hip` and `tools/pv_probe.cpp` are clean. Six older differences remain in `tools/runner_probe.cpp`, unchanged since 0.1.1. |
+
+The module embeds its build path, so builds of the same source digest have
+different module SHA-256 values. The served module of each run is named below.
+
+### Tests and parity on gfx1151
+
+The SDK sets `BUILD_TESTING` off ("Extension tests build with a Gufo
+checkout"), so configuring the SDK with `-DBUILD_TESTING=ON` builds no test
+target. The tests were built in-tree on the pinned Gufo 0.39.0 source in its
+`checked` development environment, with `BUILD_TESTING=ON`;
+`native_ops.hip` and `pv_probe.cpp` compiled without warnings. Every run used
+`runtime-test`. Test binary SHA-256 prefixes: model contract `7a777125`,
+tokenizer `adbabace`, session `4e65b247`, native operators `78a7a881`, launch
+geometry `99b57dc1`, PV probe `6255b487`, runner probe `523297ee`, eval probe
+`da9b9b06`.
+
+| Check | Result |
+| --- | --- |
+| `ctest -L hymemory`, BF16 snapshot | 5/5 pass: 33 tokenizer/template cases; model contract with one original profile, 40 mutations rejected and eight loader checks; all 11 session/cache checks; native operators, including exact frozen Torch attention; launch geometry. Without a GPU, the three CPU tests also pass. |
+| PV layout probe | Mismatch counts equal 0.1.1's: zero for both head-major variants and hipBLAS token-major, one BF16 word (`1.1920928955078125e-7`) for each hipBLASLt token-major variant. Output byte-identical to 0.1.1's. |
+| Full 48-layer cached capture, 2,648-token speaker prompt | All 1,102 stages bit-exact against the original Torch teacher, including all 120,832 logits and all 47 router expert sets and weights. Byte-identical to 0.1.1's capture (1,103 files). |
+| Complete greedy generation | Five frozen cases and the speaker case: all 396 IDs, including six EOS stops, match the teacher. Identical to 0.1.1's output in every field except timing, including log-probabilities. |
+| HTTP `serving_check.py`, Gufo 0.39.0 | 34/34 with the network-less installed module (`1e471576...`) and with the Nix module (`555e1676...`), engine SHA-256 `b0bbec5f96aed3c0355e46dbe1349f30e8e354e2dcc44a623bd6b72a7ce2b272`. Check results, all 13 request completion hashes, token and cache counts, the five reference answers and both six-turn conversations equal the 0.1.1 report. |
+| HTTP `serving_check.py`, Gufo 0.41.0 | 34/34 with the 0.41.0 module below, engine SHA-256 `1284049eb0fddec0a388d1d9aa5db189fd59944da08c79d02d20f3097e0ffc03`. Same equality with 0.1.1 as above. The report names `gufo_revision` `ca42c176` because the harness takes its client files from the pinned 0.39.0 checkout. |
+
+No run logged a cleanup failure, a crash line or a coredump.
+
+### Gufo compatibility builds
+
+Built with `nix build .#modules --override-input gufo github:gufo-org/gufo/<commit>`:
+
+| Gufo | Commit | API | Rust | Modules | Result |
+| --- | --- | --- | --- | --- | --- |
+| 0.40.0 | `37f2000f4a46aea9a63e481c1fa26c7b014d4f21` | 0.3.67 | 1.88.0 | `/nix/store/la6370ij27r914a2vvp0856ji8zhj8vk-gufo-hymemory-modules-0.1.2` | Builds with `--frozen`; provider available. Not served. |
+| 0.41.0 | `06aea4c2a05a199eb053e10a14ec6ee4b858673f` | 0.3.76 | 1.100.1 | `/nix/store/gm88h5g0dcm2c3zlnl78bvp9qvg34gwy-gufo-hymemory-modules-0.1.2` | Builds with `--frozen`; provider available; 34/34 HTTP checks as above. |
+
+### Not repeated for 0.1.2
+
+0.1.1's cache-upgrade audit, the eight-case SDK HTTP comparison and the
+performance sample were not rerun. An unrelated workload shared the GPU
+during these runs, so their timings are not performance measurements.
+
 ## Cached-attention correction (0.1.1)
 
 The [focused evidence record](artifacts/cached-attention-0.1.1.json) retains

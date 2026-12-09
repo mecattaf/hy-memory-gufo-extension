@@ -7,6 +7,8 @@ safetensors checkpoint. No weight quantization or Python serving process.
 Validation against Gufo 0.39.0, API 0.3.65 is recorded per source and installed
 module in [QUALIFICATION.md](docs/QUALIFICATION.md): exact BF16 reference
 comparisons and HTTP/cache checks. It uses the GPU; no NPU is required.
+Version 0.1.2 changes only build checks and cleanup logging; its measured
+outputs are identical to 0.1.1's.
 The [eight-case BF16/Q8 evaluation](docs/EVALUATION.md) records memory-writing
 results separately from implementation fidelity.
 The registry accepted 0.1.1 ([gufo-org/gufo-extension#45](https://github.com/gufo-org/gufo-extension/pull/45));
@@ -98,11 +100,13 @@ No promised equivalent exists in Gufo 0.39.0-0.41.0; 0.1.2 replaced
 header is included and `gufo::qwen_family` is not linked. `roc::hipblas` and
 `roc::hipblaslt` are SDK-found imported targets outside the API table.
 
-Known to build:
+Known to build 0.1.2 ([QUALIFICATION.md](docs/QUALIFICATION.md)):
 
-- Gufo 0.39.0, `ca42c1761cc900cd823961e58d9c02ee9bf86133`, API 0.3.65: the
-  0.1.1 source and installed module ([QUALIFICATION.md](docs/QUALIFICATION.md)).
-  0.1.2 evidence is added there once its build and install checks pass.
+| Gufo | Commit | API | Rust | Evidence |
+| --- | --- | --- | --- | --- |
+| 0.39.0 | `ca42c1761cc900cd823961e58d9c02ee9bf86133` | 0.3.65 | 1.88.0 | Pinned release: Nix build, explicit fetch and network-less install, GPU tests, output identical to 0.1.1, 34/34 HTTP checks |
+| 0.40.0 | `37f2000f4a46aea9a63e481c1fa26c7b014d4f21` | 0.3.67 | 1.88.0 | Nix `.#modules` build and provider check; not served |
+| 0.41.0 | `06aea4c2a05a199eb053e10a14ec6ee4b858673f` | 0.3.76 | 1.100.1 | Nix `.#modules` build, provider check, 34/34 HTTP checks with output identical to 0.1.1 |
 
 Check these headers when updating Gufo.
 
