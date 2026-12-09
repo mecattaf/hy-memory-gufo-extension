@@ -14,9 +14,9 @@ no superiority claim is made.
 Tested source: commit `ee41e9269991b8c0d68a93f1c3c551538854786c`, 83 tracked
 files, Gufo source digest
 `sha256:2a76790ee6d8ee644597a3ef324f5c5976347f102ff15ee9d9f6799ce1765f10`.
-The commit that adds this section changes only `README.md`,
-`THIRD_PARTY_NOTICES.md` and this file, so the release revision has a
-different tree digest; the registry entry names that digest.
+Later commits change only `README.md`, `THIRD_PARTY_NOTICES.md` and this
+file, so the release revision has a different tree digest; the registry entry
+names that digest.
 
 Changes from 0.1.1 (`510621531346d37436ec277a2c2625134802a1cb`): Cargo
 `--frozen` behind an explicit `cargo fetch --locked` step and a file-only
