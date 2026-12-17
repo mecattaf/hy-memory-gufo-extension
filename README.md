@@ -12,12 +12,13 @@ outputs are identical to 0.1.1's.
 The [eight-case BF16/Q8 evaluation](docs/EVALUATION.md) records memory-writing
 results separately from implementation fidelity.
 The registry accepted 0.1.1 ([gufo-org/gufo-extension#45](https://github.com/gufo-org/gufo-extension/pull/45));
-0.1.2 addresses that review's notes.
+0.1.2 addresses that review's notes. Version 0.1.3 tightens the API range and
+lists the build dependencies. It keeps the same model implementation.
 
 ## Install and serve
 
 Use the development environment matching the Gufo executable and its SDK.
-The extension's Nix flake pins the tested release and all build dependencies:
+The extension's Nix flake pins the SDK revision and all build dependencies:
 
 ```sh
 nix build
@@ -76,18 +77,16 @@ scratch, so the model's positional limit is not a tested memory guarantee.
 
 Configure checks that cargo, rustc and the three ROCm targets exist, and stops
 with a message naming what is missing; Cargo enforces the Rust version when it
-builds. Gufo's manifest has no field for build tools, and on Linux its
-`packages` field resolves only pkg-config modules, so `extension.json` does not
-list these.
+builds. The manifest lists the Nix packages for these dependencies. The
+SDK must still provide the imported ROCm targets.
 
 ## Gufo compatibility
 
-The `api_version` `>= 0.3.65` in `extension.json` is a floor only
-([gufo-org/gufo-extension#56](https://github.com/gufo-org/gufo-extension/issues/56)):
-the 0.3 minor must match the host's, and later 0.3 revisions only add promised
-API. The promise is source compatibility; rebuild the module for each Gufo.
-These included headers are outside that promise and may change without a
-record:
+Version 0.1.3 pins the Gufo development build at `1669d55c` and targets
+extension API 0.3.111. For Gufo 0.39.0 through 0.41.0 use
+[v0.1.2](https://github.com/mecattaf/hy-memory-gufo-extension/tree/v0.1.2).
+Rebuild the module for each Gufo version.
+The following headers can change outside the public API guarantee.
 
 | Header | Used for | Sources |
 | --- | --- | --- |

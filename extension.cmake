@@ -15,8 +15,8 @@ gufo_extension_target(
   LINK_LIBRARIES gufo_ext_runtime gufo_ext_core gufo_ext_hip hip::host roc::hipblas roc::hipblaslt
 )
 # The Gufo SDK's HIP build finds these ROCm CMake packages (find_package
-# hip/hipblas/hipblaslt); the manifest's packages field names only pkg-config
-# modules, so the imported targets are checked here at configure. A missing one
+# hip/hipblas/hipblaslt); the manifest names the Nix packages. Check the
+# imported targets at configure time. A missing one
 # would otherwise fail only at generate time, with a generic CMake error.
 if(TARGET gufo_hymemory_hip)
   foreach(_hymemory_rocm IN ITEMS hip::host roc::hipblas roc::hipblaslt)
