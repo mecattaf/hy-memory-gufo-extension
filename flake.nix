@@ -16,7 +16,7 @@
         set(CMAKE_JOB_POOL_COMPILE "hymemory_compile" CACHE STRING "" FORCE)
         set(CMAKE_JOB_POOL_LINK "hymemory_link" CACHE STRING "" FORCE)
       '';
-      modules = pkgs.runCommand "gufo-hymemory-modules-0.1.3" {
+      modules = pkgs.runCommand "gufo-hymemory-modules-0.1.4" {
         # These native scheduling controls apply only to this Nix module build.
         CMAKE_TOOLCHAIN_FILE = moduleJobPools;
         CARGO_BUILD_JOBS = "2";
@@ -37,7 +37,7 @@
         rm -f "$out/.lock"
         ${engine}/bin/gufo diagnose --section extensions
       '';
-      package = pkgs.runCommand "gufo-hymemory-0.1.3" {
+      package = pkgs.runCommand "gufo-hymemory-0.1.4" {
         nativeBuildInputs = [ pkgs.makeWrapper ];
         passthru = { inherit engine modules cargoDeps; };
         meta.mainProgram = "gufo";

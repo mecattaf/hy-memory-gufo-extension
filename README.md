@@ -14,6 +14,9 @@ results separately from implementation fidelity.
 The registry accepted 0.1.1 ([gufo-org/gufo-extension#45](https://github.com/gufo-org/gufo-extension/pull/45));
 0.1.2 addresses that review's notes. Version 0.1.3 tightens the API range and
 lists the build dependencies. It keeps the same model implementation.
+Version 0.1.4 declares only the API floor (`>= 0.3.111`) so later Gufo
+revisions accept it. It has no code change. It includes Gufo experimental
+headers, which Gufo may change; a later release fixes the build if so.
 
 ## Install and serve
 
@@ -82,8 +85,9 @@ SDK must still provide the imported ROCm targets.
 
 ## Gufo compatibility
 
-Version 0.1.3 pins the Gufo development build at `1669d55c` and targets
-extension API 0.3.111. For Gufo 0.39.0 through 0.41.0 use
+Version 0.1.4 pins the Gufo development build at `1669d55c`. Its manifest
+declares extension API 0.3.111 or later; later 0.3 Gufo revisions accept it.
+For Gufo 0.39.0 through 0.41.0 use
 [v0.1.2](https://github.com/mecattaf/hy-memory-gufo-extension/tree/v0.1.2).
 Rebuild the module for each Gufo version.
 The following headers can change outside the public API guarantee.
