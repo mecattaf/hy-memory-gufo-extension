@@ -1,0 +1,379 @@
+{
+ "schema": "gufo-benchmarks/2",
+ "model": {
+  "id": "hy-memory-30b-a3b",
+  "name": "Hy-Memory 30B-A3B BF16",
+  "category": "llm",
+  "summary": "Tencent's Hy-Memory 30B-A3B, a mixture-of-experts text model that writes and reconciles memories, in its original BF16 safetensors form with FP32 routing, served by the hymemory extension 0.1.5 on Gufo v0.46.0. Text only, one resident model, greedy non-reasoning requests, no drafter.",
+  "variants": {
+   "default": {
+    "label": "BF16"
+   }
+  },
+  "format": "BF16 safetensors",
+  "max_context": 262144,
+  "notes": [
+   "The model's positional limit is 262,144 tokens. The extension admits a context by its attention scratch, not by that limit: on a 125 GiB host a 35,456-token context needs 82 GiB of per-session state beside the 56 GiB of weights and does not load; 27,000 tokens loads. These tables run at contexts of 19,072 to 21,120 tokens.",
+   "Single-user depths of 4,096 and deeper are not measured: model-bench could not establish a cached prefix (the measured turn reported no cached tokens in four attempts at each depth), and 32,768 does not fit the context limit above. Only depth 0 is measured.",
+   "Two and four concurrent users are not reported: the runner serializes model execution, so the driver's sum of per-request decode rates (28.97 and 57.99 tok/s) is not throughput. The server log shows four concurrent 128-token requests each taking about 35 s, which is about 14.5 tok/s in total, the single-user rate.",
+   "The memory table's second workload is a 16,384-token prompt from an empty cache, because a 16K prefix cannot be cached."
+  ]
+ },
+ "hosts": {
+  "cd4d3ceb80b045167b1fda7019580c81867f3cd378631d5cc156f3c76f67cc73": {
+   "cppStandard": "C++20",
+   "cpuArchitecture": "x86_64",
+   "cpuLogicalCores": 32,
+   "cpuModel": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+   "cpuPhysicalCores": 16,
+   "cxxCompiler": "GCC 16.2.0",
+   "gpuArchitecture": "gfx1151",
+   "gpuComputeUnits": 40,
+   "gpuDriver": "amdgpu",
+   "gpuName": "AMD Radeon 8060S Graphics",
+   "gpuPciId": "1002:1586",
+   "kernelRelease": "7.4.0",
+   "memoryTotalBytes": 134303985664,
+   "memoryType": "LPDDR5X (Unified)",
+   "rocmVersion": "10.1.0",
+   "schemaVersion": "1.0.0",
+   "platform": "Strix Halo"
+  }
+ },
+ "engines": {
+  "gufo": {
+   "name": "Gufo",
+   "role": "subject"
+  },
+  "llama.cpp": {
+   "name": "llama.cpp",
+   "role": "reference",
+   "homepage": "https://github.com/ggml-org/llama.cpp"
+  }
+ },
+ "runs": {
+  "gufo-2026-12-31-bfb658d4-single-ar": {
+   "engine": "gufo",
+   "version": "bfb658d4fc406042e2bac270613df935a41678f9",
+   "dirty": false,
+   "build": "nix-release",
+   "date": "2026-12-31",
+   "host": "cd4d3ceb80b045167b1fda7019580c81867f3cd378631d5cc156f3c76f67cc73",
+   "command": [
+    "gufo",
+    "serve",
+    "--port",
+    "47715",
+    "--sessions",
+    "1",
+    "llm",
+    "--model",
+    "hy-memory-30b-a3b",
+    "--context",
+    "19072",
+    "--served-model-name",
+    "bench",
+    "--think",
+    "off",
+    "--max-pending-per-client",
+    "8"
+   ],
+   "extension": {
+    "name": "hymemory",
+    "version": "0.1.5",
+    "revision": "a25d46285104a3e428a9dae07bea169c2f9fa199"
+   },
+   "notes": [
+    "pp2048/tg128; depth is a cached conversation prefix of synthetic text, one text cut at every depth (8-token reply); measured turn task is recorded per row; tolerance max(32, 0.500%) on cache_n and prompt_n; actual counts per sample in rows",
+    "synthetic text: 1.148 tokens/word, template overhead 15 tokens",
+    "warm-up: 1 discarded request(s) of the timed shape at each depth before its 3 timed repetition(s)"
+   ]
+  },
+  "gufo-2026-12-31-bfb658d4-multi-ar-ar": {
+   "engine": "gufo",
+   "version": "bfb658d4fc406042e2bac270613df935a41678f9",
+   "dirty": false,
+   "build": "nix-release",
+   "date": "2026-12-31",
+   "host": "cd4d3ceb80b045167b1fda7019580c81867f3cd378631d5cc156f3c76f67cc73",
+   "extension": {
+    "name": "hymemory",
+    "version": "0.1.5",
+    "revision": "a25d46285104a3e428a9dae07bea169c2f9fa199"
+   },
+   "notes": [
+    "gufo serve --port 41121 --sessions 4 llm --model hy-memory-30b-a3b --context 4096 --served-model-name bench --think off --max-pending-per-client 8",
+    "one server for every concurrency level",
+    "warm-up: 1 discarded round(s) of C1 on this server before timing, each prepared like the timed cohort"
+   ]
+  },
+  "gufo-2026-12-31-bfb658d4-loading": {
+   "engine": "gufo",
+   "version": "bfb658d4fc406042e2bac270613df935a41678f9",
+   "dirty": false,
+   "build": "nix-release",
+   "date": "2026-12-31",
+   "host": "cd4d3ceb80b045167b1fda7019580c81867f3cd378631d5cc156f3c76f67cc73",
+   "command": [
+    "gufo",
+    "serve",
+    "--port",
+    "34245",
+    "--sessions",
+    "1",
+    "llm",
+    "--model",
+    "hy-memory-30b-a3b",
+    "--context",
+    "19072",
+    "--served-model-name",
+    "bench",
+    "--think",
+    "off",
+    "--max-pending-per-client",
+    "8"
+   ],
+   "extension": {
+    "name": "hymemory",
+    "version": "0.1.5",
+    "revision": "a25d46285104a3e428a9dae07bea169c2f9fa199"
+   },
+   "notes": [
+    "file cache reset before each launch with the supplied --drop-caches command",
+    "readiness = HTTP 200 on /ready"
+   ]
+  },
+  "gufo-2026-12-31-bfb658d4-memory": {
+   "engine": "gufo",
+   "version": "bfb658d4fc406042e2bac270613df935a41678f9",
+   "dirty": false,
+   "build": "nix-release",
+   "date": "2026-12-31",
+   "host": "cd4d3ceb80b045167b1fda7019580c81867f3cd378631d5cc156f3c76f67cc73",
+   "command": [
+    "gufo",
+    "serve",
+    "--port",
+    "60227",
+    "--sessions",
+    "1",
+    "llm",
+    "--model",
+    "hy-memory-30b-a3b",
+    "--context",
+    "21120",
+    "--served-model-name",
+    "bench",
+    "--think",
+    "off",
+    "--max-pending-per-client",
+    "8"
+   ],
+   "extension": {
+    "name": "hymemory",
+    "version": "0.1.5",
+    "revision": "a25d46285104a3e428a9dae07bea169c2f9fa199"
+   },
+   "notes": [
+    "peak device-global hipMemGetInfo used bytes (total - free), sampled every 250 ms during the request; idle_gib is the same counter before the server started",
+    "server mode: ar"
+   ]
+  }
+ },
+ "suites": [
+  {
+   "id": "single-ar",
+   "title": "Single user, autoregressive",
+   "fixed": {
+    "prompt_tokens": 2048,
+    "output_tokens": 128,
+    "concurrency": 1,
+    "mode": "ar"
+   },
+   "axes": [
+    "depth"
+   ],
+   "metrics": [
+    "prefill_tok_s",
+    "decode_tok_s"
+   ],
+   "compare": "llama.cpp",
+   "results": [
+    {
+     "engine": "gufo",
+     "params": {
+      "depth": 0
+     },
+     "status": "measured",
+     "run": "gufo-2026-12-31-bfb658d4-single-ar",
+     "metrics": {
+      "prefill_tok_s": {
+       "value": 1059.23,
+       "sd": 1.9,
+       "n": 3
+      },
+      "decode_tok_s": {
+       "value": 14.51,
+       "sd": 0.01,
+       "n": 3
+      }
+     }
+    },
+    {
+     "engine": "gufo",
+     "params": {
+      "depth": 4096
+     },
+     "status": "unsupported",
+     "declared": true,
+     "reason": "the runner prefills whole prompts and model-bench could not set a cached prefix: after the depth-4096 turn the measured turn reported cache_n 0 and prompt_n of about 6144 in four attempts."
+    },
+    {
+     "engine": "gufo",
+     "params": {
+      "depth": 16384
+     },
+     "status": "unsupported",
+     "declared": true,
+     "reason": "the runner prefills whole prompts and model-bench could not set a cached prefix: after the depth-16384 turn the measured turn reported cache_n 0 and prompt_n of about 18432 in four attempts."
+    },
+    {
+     "engine": "gufo",
+     "params": {
+      "depth": 32768
+     },
+     "status": "unsupported",
+     "declared": true,
+     "reason": "the runner prefills whole prompts and model-bench could not set a cached prefix: after the depth-32768 turn the measured turn reported cache_n 0 and prompt_n of about 34816 in four attempts. A 35,456-token context, which this depth needs, does not load: its per-session state is 82 GiB, more than the 64.8 GiB free beside the weights."
+    }
+   ]
+  },
+  {
+   "id": "multi-ar",
+   "title": "Multiple users, autoregressive",
+   "fixed": {
+    "prompt_tokens": 2048,
+    "output_tokens": 128,
+    "context": 4096,
+    "mode": "ar"
+   },
+   "axes": [
+    "concurrency"
+   ],
+   "metrics": [
+    "aggregate_decode_tok_s"
+   ],
+   "compare": "llama.cpp",
+   "results": [
+    {
+     "engine": "gufo",
+     "params": {
+      "concurrency": 1
+     },
+     "status": "measured",
+     "run": "gufo-2026-12-31-bfb658d4-multi-ar-ar",
+     "metrics": {
+      "aggregate_decode_tok_s": {
+       "value": 14.498469855148324,
+       "n": 3
+      }
+     }
+    },
+    {
+     "engine": "gufo",
+     "params": {
+      "concurrency": 2
+     },
+     "status": "unsupported",
+     "declared": true,
+     "reason": "the runner serializes model execution across sessions: model-bench's sum of per-request decode rates (28.97 tok/s) is not throughput. Concurrent requests share one execution stream, so two users together decode at about the single-user rate."
+    },
+    {
+     "engine": "gufo",
+     "params": {
+      "concurrency": 4
+     },
+     "status": "unsupported",
+     "declared": true,
+     "reason": "the runner serializes model execution across sessions: model-bench's sum of per-request decode rates (57.99 tok/s) is not throughput. Four concurrent 128-token requests each took about 35 s, about 14.5 tok/s in total, the single-user rate."
+    }
+   ]
+  },
+  {
+   "id": "loading",
+   "title": "Loading time",
+   "fixed": {
+    "context": 19072,
+    "concurrency": 1
+   },
+   "axes": [
+    "model_variant"
+   ],
+   "metrics": [
+    "load_ready_s"
+   ],
+   "compare": "llama.cpp",
+   "results": [
+    {
+     "engine": "gufo",
+     "params": {
+      "model_variant": "default"
+     },
+     "status": "measured",
+     "run": "gufo-2026-12-31-bfb658d4-loading",
+     "metrics": {
+      "load_ready_s": {
+       "value": 37.396,
+       "sd": 0.019,
+       "n": 3
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "memory",
+   "title": "Memory occupation",
+   "fixed": {
+    "context": 21120,
+    "mode": "ar",
+    "concurrency": 1
+   },
+   "axes": [
+    "workload"
+   ],
+   "metrics": [
+    "peak_device_memory_bytes"
+   ],
+   "compare": "llama.cpp",
+   "results": [
+    {
+     "engine": "gufo",
+     "params": {
+      "workload": "pp16384 + tg128"
+     },
+     "status": "measured",
+     "run": "gufo-2026-12-31-bfb658d4-memory",
+     "metrics": {
+      "peak_device_memory_bytes": {
+       "value": 82431159828.48
+      }
+     }
+    },
+    {
+     "engine": "gufo",
+     "params": {
+      "workload": "pp2048 + tg128"
+     },
+     "status": "measured",
+     "run": "gufo-2026-12-31-bfb658d4-memory",
+     "metrics": {
+      "peak_device_memory_bytes": {
+       "value": 65498251264.0
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
