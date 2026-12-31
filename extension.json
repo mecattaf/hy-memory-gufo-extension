@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "hymemory",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "api_version": ">= 0.3.111",
   "packages": [
     { "nix": "rocmPackages.clr" },

@@ -85,7 +85,7 @@ SDK must still provide the imported ROCm targets.
 
 ## Gufo compatibility
 
-Version 0.1.4 pins the Gufo development build at `1669d55c`. Its manifest
+Version 0.1.5 pins the Gufo development build at `1669d55c`. Its manifest
 declares extension API 0.3.111 or later; later 0.3 Gufo revisions accept it.
 For Gufo 0.39.0 through 0.41.0 use
 [v0.1.2](https://github.com/mecattaf/hy-memory-gufo-extension/tree/v0.1.2).
