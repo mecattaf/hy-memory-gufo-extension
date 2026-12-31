@@ -15,7 +15,9 @@ The registry accepted 0.1.1 ([gufo-org/gufo-extension#45](https://github.com/guf
 0.1.2 addresses that review's notes. Version 0.1.3 tightens the API range and
 lists the build dependencies. It keeps the same model implementation.
 Version 0.1.4 declares only the API floor (`>= 0.3.111`) so later Gufo
-revisions accept it. It has no code change. It includes Gufo experimental
+revisions accept it. It has no code change. Version 0.1.5 keeps that code and
+adds [benchmarks](docs/BENCHMARKS.md) measured on Gufo 0.46.0 (API 0.3.154).
+The extension includes Gufo experimental
 headers, which Gufo may change; a later release fixes the build if so.
 
 ## Install and serve

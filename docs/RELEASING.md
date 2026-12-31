@@ -51,7 +51,7 @@ with the registry's `tools/registry.py digest`. Add one
   Unicode-3.0` (including adapted PyTorch and static Rust/native dependencies), and
   reachable consenting maintainer `@mecattaf`;
 - version equal to `extension.json`, the full commit hash, exact tree digest,
-  API floor `>= 0.3.65`, and only the tested `linux` platform;
+  the `api_version` of `extension.json` (now `>= 0.3.111`, no upper bound), and only the tested `linux` platform;
 - concise release notes grounded in the final retained evidence.
 
 Run `tools/registry.py index`, `tools/registry.py check`, and

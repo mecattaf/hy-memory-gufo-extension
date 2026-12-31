@@ -13,7 +13,8 @@ and are explained below, with their reasons in `benchmarks.json`.
   shards, about 56 GiB), on the host's local NVMe disk. Requests are plain
   text chat completions.
 - **Settings:** greedy (temperature 0), seed 1, `--think off`, one session
-  (`--sessions C` for the concurrency table), no drafter.
+  (one server with `--sessions 4` for every row of the concurrency table), no
+  drafter.
 - **Gufo:** v0.46.0 (`bfb658d4`, extension API 0.3.154), built with Nix from
   this repository's own flake with its `gufo` input overridden to that
   revision. The extension needed no source change for this Gufo version.
